@@ -1,0 +1,74 @@
+# 洄语 Huiyu 开发状态
+
+## v0.25.0
+
+洄语是原 SU7 Companion 的延续。使用 [README](README.md) 从源码启动。日常使用见[完整手册](docs/GUIDE.md)，代码结构、键位和存储约定见[开发文档](docs/DEVELOPMENT.md)。
+
+- [桌面与资料目录](src/main/profile.ts)分别使用新名称和原本机资料位置。切换版本前先退出正在运行的应用。切勿同时写入同一个资料目录。
+- [版本定位](scripts/artifacts.ts)同时支持原有 SU7 Companion 运行包与新的 Huiyu 包。[回读测试](scripts/verify-upgrade.mjs)检查 v0.24 的 K01、K08、K09 和第 2 版键位文件，早期版本继续检查不支持的选信键是否留空。
+- [源码检查](scripts/verify-source.mjs)与[源码打包](scripts/package-source.mjs)使用相同的文件范围。只包含客户端、依赖锁、示例、当前说明、图片和测试。历史应用、旧验收快照、个人资料和硬件工程不随仓库分发。
+- [交互回归](scripts/verify-smoke.mjs)与开发版同用 40 份场景脚本。开发版已通过 186 组交互检查和 419 项逻辑测试。
+
+## 继续开发
+
+1. 在客户端根目录运行 `npm ci`，然后运行 `npm run check`、`npm test` 和 `npm run smoke`。交互在独立的隐藏窗口执行，见[后台验证](docs/BACKGROUND.md)。个别专项还需要按[构建说明](docs/BUILD.md)提供旧版应用、本机模型或工程归档。
+2. 通过 `npm run verify:source` 检查文档和源码范围。在独立 Git 仓库中备好提交后可执行 `npm run verify:source -- --staged`，逐项比较暂存内容。测试与已知限制见[验收记录](docs/VALIDATION.md)。
+3. 有样机时，先保持映射关闭完成[输入检查](docs/INPUT-CHECK.md)，再用本地模拟连接检查按住、逐格旋转、拔插与休眠。真实平台联调使用专用机器人和明确的测试会话。Windows 还需核对中文输入法、凭据存储、文件框和 USB 授权。
+
+## 关键模块
+
+- [主进程](src/main/main.ts)校验窗口、IPC 来源、文件选择与进程退出。按 [Electron 安全指南](https://www.electronjs.org/docs/latest/tutorial/security)隔离渲染进程。CSP 禁止页面直连网络，Markdown 不执行 HTML。图片仅展示主进程处理的本机副本。
+- [会话引擎](src/main/engine.ts)按任务、服务版本和会话固定生成目标及预览确认。流式更新只传发生变化的回复。请求组装共用 [context](src/shared/api.ts)。[模型列表](src/main/models.ts)、[传输](src/main/transport.ts)及[密钥](src/main/vault.ts)相互分离。
+- [SQLite 存储](src/main/store.ts)使用 [Node 内置 SQLite](https://nodejs.org/api/sqlite.html)。[历史与分支](src/main/timeline.ts)、[角色记忆](src/main/bond.ts)和[私人备份](src/main/archive.ts)使用附加表，保留 v0.1 基础表。删除角色通过外键清理本机关联项。
+- [界面](src/renderer/main.tsx)和[聊天](src/renderer/Chat.tsx)使用 React 与 TypeScript，Markdown 按需加载。鱼形应用图标来自 Phosphor FishSimple。构建内附第三方许可。
+- [设备输入](src/device/index.ts)、[身份和报文](src/device/protocol.ts)、[选择器](src/device/permissions.ts)与[可选唤起键](src/main/shortcut.ts)分开。所有映射仅控制客户端。
+
+- [记忆接续](src/shared/follow.ts)只处理明确的整句短问。[本轮记录](src/main/receipts.ts)管理本地引用和过期清除。[模拟规则](src/shared/demo.ts)供聊天和[本地试聊](src/renderer/Trial.tsx)使用。
+- [社交收件箱](src/main/social/hub.ts)、[三平台连接器](src/main/social/)和[消息窗口](src/renderer/Social.tsx)独立于聊天与角色备份。社交接口不接受任意平台地址或收件人。
+- [筛选规则](src/shared/inbox.ts)、[列表与时限](src/renderer/Inbox.tsx)和[窗口计数合并](src/main/social/updates.ts)只处理当前进程内的数据。回复时限、去重、目标和清理权限由主进程判定。
+- [按需配置](src/main/recall-settings.ts)将新开关与旧版相处设置分别保存。[记忆选择](src/shared/recall.ts)、[常带判定](src/shared/priority.ts)和[请求记录](src/main/receipts.ts)使用同一规则。
+- [社交诊断](src/renderer/Health.tsx)、[提醒顺序](src/shared/reminder.ts)与[固定诊断指引](src/shared/diagnosis.ts)不向平台或模型请求额外数据。模拟断线命令只接受本地模拟连接。
+
+- [发送核对页](src/renderer/Share.tsx)与[可选范围列表](src/renderer/ScopePicker.tsx)复用主进程的范围校验。[本机文字检查](src/shared/overlap.ts)不决定发送内容。重试保护由 `retry_minimal` 和 `retry_omission` 关联清理。
+- [提醒界面](src/renderer/SocialEntry.tsx)只在窗口内保存免打扰时限。核实状态属于当前运行中的[社交收件箱](src/main/social/hub.ts)，不写入聊天库。
+- [积压列表](src/renderer/Backlog.tsx)与[统计](src/shared/backlog.ts)按平台计算可操作项。主进程仅在版本和整份清单校验通过后更改收件箱。
+- [数据与授权](src/renderer/DataAccess.tsx)通过会话引擎撤回授权。[时长提醒](src/renderer/CompanionBreak.tsx)使用[本地计时](src/shared/break.ts)。
+- [常用语列表](src/renderer/PhraseList.tsx)与[输入框入口](src/renderer/Phrases.tsx)共用[搜索与插入规则](src/shared/phrase-book.ts)。[主进程管理](src/main/phrases.ts)按角色、用途和版本校验操作。角色设置中的试聊按需加载。
+- [今日话题](src/renderer/Daily.tsx)只出现在陪伴模式空白会话。[话题及配对回答](src/shared/daily.ts)供界面和本机模拟使用。
+
+- [续聊查询与定位](src/main/resume.ts)按当前角色校验原会话与标记版本。[清单和便签编辑](src/renderer/Resume.tsx)按需加载，普通界面快照不含便签正文。
+- [导入清单](src/renderer/Transfer.tsx)与[备份后端](src/main/archive.ts)共用[重复与余量判断](src/shared/phrase-transfer.ts)。常用语采用独立标识，原地址和授权不随文件迁移。
+
+- [跨角色复制](src/renderer/PhraseCopy.tsx)只读取手动选中的来源角色和当前用途。提交时由[短语管理](src/main/phrases.ts)按 ID 和版本重新读取。原对话不会随短语迁入。
+- [清单分组](src/shared/resume.ts)按会话标识区分同名记录。[标记操作](src/main/resume.ts)在同一事务内校验并移除所选标记。原地编辑要求有效版本，不会创建额外标记。
+
+- [两类旋钮选项](src/shared/dial-list.ts)按当前角色、当前用途短语及原提问标识组装。普通旋钮在选择窗口关闭后恢复角色或会话预选。
+- [虚拟操作脚本](scripts/smoke-dial.mjs)与[模拟 WebHID 脚本](scripts/smoke-dial-hid.mjs)覆盖两条独立输入路径，测试代码只在临时页面使用。
+
+- [方案类型和差异](src/shared/layouts.ts)供主进程与设备面板共用，具名副本只在打开设备面板后读取。[布局单测](tests/layouts.test.ts)包含 240 步连续操作和 12 次重启，[窗口脚本](scripts/smoke-layouts.mjs)覆盖小窗口、长名称及损坏条目。
+- [测试启动器](scripts/quiet-electron.mjs)校验临时目录和归档摘要，[测试入口](scripts/quiet-main.cjs)在临时宿主内隔离系统接口。[成品核对](scripts/verify-bundles.mjs)排除测试替代接口、临时标识和隐藏启动设置。
+
+- [键位传输](src/main/layout-file.ts)只接收文件选择框返回的路径，限制 64 KiB，以本机版本和 15 分钟有效的预览凭据核对导入。与[备份](src/main/archive.ts)共用[文件读写](src/main/local-file.ts)，沿用原有键位库。导入操作不改动本机固定位置。
+- [核对界面](src/renderer/LayoutFiles.tsx)和[冲突判断](src/shared/layout-file.ts)复用[键位图](src/renderer/LayoutDiagram.tsx)。[核心测试](tests/layout-file.test.ts)覆盖 48 轮双向迁移。[交互测试](scripts/smoke-layout-files.mjs)覆盖独立资料转移、取消、改名、预览后文件替换、重新启动和满库。
+
+- [固定位置管理](src/main/layouts.ts)用方案编号关联 SQLite 位置。顺序与当前布局、恢复点及副本一起参与版本检查。[复合操作测试](tests/layout-pins.test.ts)包含 320 步操作、16 次重启、失败回滚及旧表兼容。
+- [设备入口](src/renderer/LayoutPins.tsx)和[方案弹窗](src/renderer/KeyLayouts.tsx)共用差异预览与确认逻辑。[窗口专项](scripts/smoke-layout-pins.mjs)复验键盘操作、小尺寸、长名称和过期预览。[快速体验](scripts/verify-pin-guide.mjs)使用随附示例从空白资料走到旋钮插入草稿，再检查本机聊天与三平台模拟草稿的隔离。
+
+- [选择与检索](src/shared/layout-compare.ts)按编号挑选两套有效方案，复用现有名称规范和差异规则。[双图与差异表](src/renderer/LayoutCompare.tsx)复用[单套键位图](src/renderer/LayoutDiagram.tsx)。[逻辑验证](tests/layout-compare.test.ts)覆盖 1,024 种位置差异和 240 种满库组合。
+- [界面操作](scripts/smoke-layout-compare.mjs)覆盖空库、固定入口、搜索、返回、长名称、异常条目和重启。[组合验证](scripts/smoke-layout-matrix.mjs)逐一选择 16 套的 240 个有序组合，核对 4,800 个显示位置和每张差异表。
+
+- [副本编辑](src/renderer/LayoutCopy.tsx)和[九键区](src/renderer/CopyBoard.tsx)只改动本地草稿。[历史与差异参数](src/shared/layout-copy.ts)与[事务](src/main/layouts.ts)按原件编号、版本和变化位置保存。[核心验证](tests/layout-copy.test.ts)覆盖 1,024 种位置组合、234 次实际保存、输入检查与失败回滚。
+- [副本流程](scripts/smoke-layout-copy.mjs)检查从编辑到另存、对比、应用和恢复。[九键逐项验证](scripts/smoke-layout-copy-grid.mjs)独立核对界面中的 117 种选择、两个旋钮范围与 72 种对调。[单独导出和导入](scripts/verify-copy-transfer.mjs)检查键位文件内容和同名处理。[窗口缩放](scripts/verify-copy-resize.mjs)检查 18 种尺寸下的 6 种界面。
+
+- [内置起点](src/renderer/LayoutStarters.tsx)、[预览与列表](src/renderer/KeyLayouts.tsx)和[新建编辑器](src/renderer/LayoutCopy.tsx)共用[建议命名与差异](src/shared/layout-copy.ts)。[保存事务](src/main/layouts.ts)只接受合法内置名称、可用的新名称、按键修改和旋钮范围，不接受来源键位表或附加设备设置。
+- [核心验证](tests/layout-preset.test.ts)覆盖 3,072 种位置组合、702 次保存、39 次重开资料库。[窗口流程](scripts/smoke-layout-preset.mjs)核对 24 条入口路径、重名、满库、失败重试与应用恢复。[来信和缩放](scripts/verify-preset-live.mjs)覆盖 84 个窗口状态。[换机](scripts/verify-copy-transfer.mjs)检查两种来源的单独导出和同名导入。
+
+- [组合规则](src/shared/layout-mix.ts)从草稿结果反算各位置来源，构造最小提交参数。[事务](src/main/layouts.ts)校验两个来源、版本与互斥位置。组合不会新增来源关联或迁移数据表。
+- [选择与核对](src/renderer/LayoutMix.tsx)、[共用编辑器](src/renderer/LayoutCopy.tsx)和[比较入口](src/renderer/LayoutCompare.tsx)使用同一套[编辑历史](src/shared/layout-copy.ts)。[组合测试](tests/layout-mix.test.ts)、[窗口流程](scripts/smoke-layout-mix.mjs)和[消息与尺寸](scripts/verify-mix-live.mjs)覆盖保存、回退、核对与冲突。
+
+- [成品回归](scripts/verify-smoke.mjs)按开发版脚本清单逐项运行。聊天、记忆和试按网络测试共用[独立测试资料](scripts/test-profile.mjs)。
+- [试按逻辑](src/shared/layout-practice.ts)用固定示例模拟九键与旋钮，和[试按窗口](src/renderer/LayoutPractice.tsx)共用键位类型与动作名称。[逻辑测试](tests/layout-practice.test.ts)、[窗口流程](scripts/smoke-layout-practice.mjs)和[快速体验](scripts/verify-practice-live.mjs)检查三万步重放、依赖、数据库提交、窗口焦点、草稿和并发更新。
+
+- [输入检查逻辑](src/device/input-check.ts)与[界面](src/renderer/InputCheck.tsx)使用独立的诊断状态。[合成工程板](scripts/hid-fixture.mjs)仅在测试页面启用，[主机端模拟](scripts/check-input-host.c)只供可选测试编译。见[测试矩阵](tests/input-check.test.ts)和[交互脚本](scripts/smoke-input-check.mjs)。
+
+- [选信逻辑](src/shared/mail-dial.ts)与[选信窗口](src/renderer/MailDial.tsx)只接收原信字段和状态标记。[社交收件箱](src/renderer/Social.tsx)在打开前重新核对本机快照。[逻辑测试](tests/mail-dial.test.ts)、[键位兼容](tests/mail-layout.test.ts)、[窗口测试](scripts/smoke-mail-dial.mjs)与[体验脚本](scripts/verify-mail-guide.mjs)分别覆盖排序、设置回读、操作边界和示例文件。

@@ -1,0 +1,79 @@
+.hints .data-entry {
+  font-size: 12px;
+  flex: none;
+  padding: 1px 3px;
+  gap: 4px;
+  color: #32685d;
+}
+.hints .data-entry svg {
+  margin-right: 0;
+}
+.hints .hint-status {
+  flex: 1;
+}
+.hints .hint-keys {
+  flex: none;
+}
+dialog[open] > .access-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 5px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #47645e;
+}
+.access-body section + section {
+  border-top: 1px solid var(--line);
+  margin-top: 12px;
+  padding-top: 13px;
+}
+.access-body h3 {
+  font-size: 15px;
+  color: #20312f;
+}
+.access-body p {
+  margin: 6px 0;
+  overflow-wrap: anywhere;
+}
+.access-body .check {
+  cursor: pointer;
+  margin: 12px 0;
+  font-size: 14px;
+}
+.access-service {
+  padding: 12px;
+  border-radius: 12px;
+  background: var(--mist);
+  margin: 10px 0;
+}
+.access-service strong {
+  font-size: 14px;
+  color: #16463d;
+}
+.access-service small {
+  flex: none;
+}
+.access-service .outline {
+  background: white;
+  font-size: 13px;
+  padding: 5px 10px;
+}
+.access-confirm {
+  color: #864622;
+}
+.access-body .access-link {
+  color: var(--green);
+  padding: 4px 0;
+  font-weight: 600;
+}
+.access-body .access-result {
+  color: var(--green);
+  font-weight: 600;
+}
+.byline .ai-origin {
+  flex: none;
+  font-size: 11px;
+  color: var(--green);
+}

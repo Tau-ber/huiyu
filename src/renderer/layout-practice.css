@@ -1,0 +1,346 @@
+.practice-open {
+  color: var(--green);
+  font-size: 13px;
+  padding: 6px 8px;
+  gap: 5px;
+}
+.practice-open svg {
+  font-size: 16px;
+}
+dialog[open]:has(.practice-open[aria-expanded='true']) {
+  opacity: 0;
+}
+dialog[open]:has(.practice-open[aria-expanded='true'])::backdrop {
+  background: transparent;
+}
+dialog.layout-practice[open] {
+  --preview-height: 248px;
+  --control-height: 89px;
+  --control-gap: 14px;
+  width: min(95vw, 724px);
+  max-height: 94vh;
+  gap: 18px;
+  padding: 20px 24px;
+}
+.layout-practice::backdrop {
+  background: #122e293d;
+}
+.practice-head {
+  gap: 11px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 13px;
+}
+.practice-head h2,
+.practice-head button {
+  flex: none;
+}
+.practice-head strong {
+  font-size: 13px;
+  flex: 1;
+  color: #546d66;
+  font-weight: 500;
+  line-height: 1.35;
+}
+.practice-head .practice-reset,
+.practice-feedback button {
+  color: var(--green);
+  gap: 5px;
+  font-size: 13px;
+  padding: 6px 9px;
+}
+.practice-head .practice-reset svg {
+  font-size: 16px;
+}
+.practice-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.08fr);
+  gap: 22px;
+}
+.practice-left,
+.practice-right {
+  display: grid;
+  grid-template-rows: var(--preview-height) var(--control-height);
+  gap: var(--control-gap);
+}
+.practice-pad {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.practice-pad button {
+  background: #f0f5f3;
+  border: 1px solid #dde9e5;
+  color: #27483f;
+  border-radius: 12px;
+  box-shadow: inset 0 -3px #dbe6e1;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px 0;
+}
+.practice-pad button small {
+  font-variant-numeric: tabular-nums;
+}
+.practice-pad button strong {
+  font-weight: 550;
+}
+.practice-pad [data-empty='true'] {
+  background: #f8faf9;
+  color: #697d76;
+}
+.practice-pad button:hover:not(:disabled) {
+  background: #e3efe9;
+  border-color: #96c6b8;
+}
+.practice-pad button[data-last='true'],
+.practice-pad button[data-last='true']:hover:not(:disabled) {
+  background: #d9f4e8;
+  color: #065544;
+  border-color: #369982;
+  box-shadow: inset 0 -3px #aedecd;
+}
+.practice-pad button[data-last='true'] small {
+  color: #0a6252;
+}
+.practice-pad button:active {
+  transform: translateY(1px);
+}
+.practice-dial {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 11px 6px 16px;
+  border: 1px solid #dbe9e5;
+  border-radius: 13px;
+}
+.practice-dial > div {
+  display: grid;
+  gap: 3px;
+  font-size: 13px;
+}
+.practice-dial button {
+  color: #226b5e;
+  padding: 9px;
+}
+.practice-dial button[data-last='true'] {
+  background: #d9f4e8;
+  color: #0a5d4d;
+}
+.practice-dial button.practice-knob {
+  position: relative;
+  width: 59px;
+  height: 59px;
+  flex: none;
+  padding: 0;
+  border: 1px solid #c4dcd5;
+  border-radius: 50%;
+  background: linear-gradient(150deg, #ffffff, #e8f2ef);
+  box-shadow: 0 3px 0 #d9e7e2;
+  font-size: 13px;
+  color: #254740;
+}
+.practice-knob[data-last='true'] {
+  box-shadow: inset 0 0 0 2px var(--green);
+}
+.practice-knob i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  transition: transform 140ms ease;
+}
+.practice-knob i::before {
+  content: '';
+  position: absolute;
+  top: -24px;
+  left: -1.5px;
+  width: 3px;
+  height: 6px;
+  background: var(--green);
+  border-radius: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .practice-knob i {
+    transition: none;
+  }
+}
+.practice-screen {
+  background: linear-gradient(145deg, #123f39, #102e34);
+  color: #f2fffa;
+  border-radius: 16px;
+  padding: 17px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: hidden;
+}
+.practice-top,
+.practice-screen small {
+  color: #b1dcd3;
+  font-size: 12px;
+}
+.practice-busy {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+.practice-busy::before {
+  content: '';
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #79dbc2;
+}
+.practice-busy[data-running='true']::before {
+  background: #ffcb7f;
+}
+.practice-context strong {
+  font-size: 22px;
+  font-weight: 600;
+}
+.practice-context span {
+  color: #d0e7e2;
+  padding-left: 14px;
+  border-left: 1px solid #ffffff44;
+  font-size: 13px;
+}
+.practice-card,
+.practice-menu {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 6px;
+  border-radius: 10px;
+  padding: 10px 14px;
+  background: #ecfffa10;
+}
+.practice-card[data-input='true'] {
+  box-shadow: inset 0 0 0 1px #62d7be;
+}
+.practice-card strong {
+  font-weight: 550;
+  font-size: 16px;
+}
+.practice-candidate strong {
+  color: #8af5d7;
+}
+.practice-menu {
+  padding: 7px;
+  gap: 3px;
+}
+.practice-menu small {
+  padding-left: 8px;
+}
+.practice-menu > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+.practice-menu > div[data-choice='true'] {
+  background: #b7f0d9;
+  color: #0a4e41;
+  font-weight: 600;
+}
+.practice-menu svg {
+  font-size: 15px;
+}
+.practice-feedback {
+  padding: 5px 2px 0;
+}
+.practice-feedback > .row {
+  height: 28px;
+}
+.practice-feedback strong {
+  color: var(--green);
+}
+.practice-feedback button {
+  padding: 3px 6px;
+  background: var(--mist);
+}
+.practice-feedback button svg {
+  font-size: 14px;
+}
+.practice-feedback p {
+  font-size: 13px;
+  margin: 6px 0 0;
+  color: #4a645d;
+  line-height: 1.5;
+}
+.practice-foot {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+.practice-foot > div {
+  display: grid;
+  gap: 4px;
+}
+.practice-foot strong {
+  font-size: 13px;
+  font-weight: 500;
+}
+.practice-foot small {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.practice-foot small svg {
+  font-size: 16px;
+}
+@media (max-height: 640px) {
+  dialog.layout-practice[open] {
+    --preview-height: 203px;
+    --control-height: 74px;
+    --control-gap: 10px;
+    padding: 12px 18px;
+    gap: 12px;
+  }
+  .practice-head {
+    padding-bottom: 8px;
+  }
+  .practice-body {
+    gap: 18px;
+  }
+  .practice-foot {
+    padding-top: 10px;
+  }
+  .practice-foot > div {
+    gap: 2px;
+  }
+  .practice-screen {
+    padding: 11px 15px;
+    gap: 7px;
+  }
+  .practice-context strong {
+    font-size: 18px;
+  }
+  .practice-pad {
+    gap: 6px;
+  }
+  .practice-pad button {
+    gap: 1px;
+    font-size: 13px;
+  }
+  .practice-menu {
+    gap: 1px;
+  }
+  .practice-dial button.practice-knob {
+    width: 51px;
+    height: 51px;
+  }
+  .practice-knob i::before {
+    top: -20px;
+  }
+  .practice-feedback {
+    padding-top: 0;
+  }
+  .practice-feedback p {
+    margin-top: 4px;
+  }
+}

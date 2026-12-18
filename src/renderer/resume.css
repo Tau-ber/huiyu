@@ -1,0 +1,181 @@
+dialog[open]:has(> .resume-list) {
+  width: min(90vw, 620px);
+  max-height: min(87vh, 690px);
+  gap: 12px;
+  padding-bottom: 18px;
+}
+.resume-owner {
+  max-width: 45%;
+  color: var(--soft);
+  font-size: 13px;
+}
+.resume-tabs {
+  border-bottom: 1px solid var(--line);
+  gap: 18px;
+}
+.resume-tabs button {
+  padding: 4px 1px 10px;
+  border-radius: 0;
+  border-bottom: 2px solid transparent;
+}
+.resume-tabs button[aria-pressed='true'] {
+  color: var(--green);
+  border-color: currentColor;
+  font-weight: 600;
+}
+.resume-tabs button span {
+  font-variant-numeric: tabular-nums;
+  font-size: 12px;
+  background: var(--mist);
+  padding: 0 6px;
+  border-radius: 5px;
+}
+.resume-filter {
+  font-size: 13px;
+}
+.resume-filter select {
+  flex: none;
+}
+dialog[open] > .resume-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.resume-row {
+  display: grid;
+  gap: 6px;
+  padding: 12px 6px 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.resume-row:first-child {
+  padding-top: 3px;
+}
+.resume-row p,
+.resume-empty {
+  color: var(--soft);
+  font-size: 13px;
+}
+.resume-row small {
+  flex: none;
+}
+.resume-inline .grow {
+  flex: 1;
+}
+.resume-mode {
+  color: var(--green);
+  background: var(--light);
+  padding: 2px 6px;
+  border-radius: 5px;
+}
+.resume-draft {
+  color: #98622d;
+}
+.resume-empty {
+  text-align: center;
+  margin-top: min(12vh, 92px);
+}
+.resume-note,
+.resume-origin {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  background: var(--mist);
+  border-left: 3px solid #8fbeb2;
+  color: #234f47;
+  padding: 10px 13px;
+  border-radius: 2px 9px 9px 2px;
+  font-size: 13px;
+  user-select: text;
+}
+.resume-origin {
+  max-height: 16vh;
+  overflow: auto;
+}
+.resume-row button {
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.resume-row .resume-remove {
+  color: var(--soft);
+  padding: 6px;
+}
+.resume-row .resume-open {
+  color: var(--green);
+}
+@media (max-height: 620px) {
+  dialog[open]:has(> .resume-list) {
+    max-height: 92vh;
+    gap: 9px;
+    padding: 16px 20px;
+  }
+}
+.resume-tools {
+  gap: 6px;
+  align-self: flex-start;
+}
+.resume-tools button,
+.resume-batch button {
+  padding: 5px 9px;
+  border: 0;
+  border-radius: 7px;
+  font-size: 13px;
+}
+.resume-tools button[aria-pressed='true'] {
+  background: var(--light);
+}
+.resume-group + .resume-group {
+  margin-top: 8px;
+}
+.resume-heading {
+  width: 100%;
+  background: var(--mist);
+  font-size: 13px;
+  text-align: left;
+  padding: 8px 10px;
+}
+.resume-heading:disabled {
+  opacity: 1;
+}
+.resume-group .resume-row {
+  margin-left: 16px;
+  margin-right: 6px;
+  padding: 10px 0 8px 14px;
+  border-left: 1px solid var(--line);
+}
+.resume-row.picked {
+  background: #f0f9f5;
+}
+.resume-inline {
+  display: grid;
+  gap: 6px;
+}
+.resume-inline textarea {
+  outline-color: var(--green);
+  resize: vertical;
+  min-height: 66px;
+  max-height: 24vh;
+  line-height: 1.5;
+}
+.resume-row .resume-edit,
+.resume-actions {
+  gap: 5px;
+}
+.resume-row .resume-edit {
+  color: var(--soft);
+  padding-inline: 6px;
+}
+.resume-batch .danger {
+  background: #ffefee;
+}
+.resume-feedback {
+  color: var(--green);
+}
+@media (max-height: 620px) {
+  .resume-row button,
+  .resume-tools button {
+    padding: 5px 7px;
+  }
+  .resume-heading {
+    padding: 5px 8px;
+  }
+}

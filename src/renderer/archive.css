@@ -1,0 +1,206 @@
+.su7-archive .artwork {
+  isolation: isolate;
+  display: grid;
+  place-items: center;
+  position: relative;
+  height: 128px;
+  background: var(--mist);
+  border-radius: 15px;
+  overflow: hidden;
+}
+.su7-archive .artwork > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: -1;
+}
+.su7-archive .artwork .seal {
+  box-shadow:
+    0 0 0 3px white,
+    0 4px 16px #11352f22;
+}
+.su7-archive button {
+  flex: none;
+}
+.su7-archive .item {
+  gap: 7px;
+}
+.su7-archive .notice {
+  line-height: 1.7;
+}
+.su7-archive details .raw {
+  max-height: 25vh;
+}
+.su7-archive .plain-backup {
+  font-size: 13px;
+  color: var(--soft);
+  align-self: center;
+}
+.su7-archive input[type='password'] {
+  font-size: 16px;
+}
+
+dialog[open]:has(> .archive-password, > .archive-preview, > .transfer-heading) {
+  width: min(88vw, 560px);
+  max-height: 90vh;
+}
+.transfer-export {
+  padding: 12px 14px;
+  background: var(--mist);
+  border-radius: 12px;
+}
+.transfer-export legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+  font-weight: 600;
+  font-size: 13px;
+}
+.transfer-export .row {
+  clear: both;
+  padding: 6px 0;
+  column-gap: 24px;
+}
+.transfer-export label:has(:disabled) {
+  color: var(--soft);
+}
+.transfer-export label:has(:enabled),
+.transfer-choice:has(:enabled),
+.transfer-group label:has(:enabled) {
+  cursor: pointer;
+}
+dialog[open] > .archive-preview {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.archive-preview > .item {
+  min-height: 0;
+  overflow: auto;
+}
+.archive-preview > .item > * {
+  flex: none;
+}
+.su7-archive .archive-preview details .raw {
+  max-height: none;
+}
+.transfer-preview {
+  padding: 10px 14px;
+  border-radius: 9px;
+  background: var(--mist);
+}
+.transfer-preview > div + div {
+  margin-top: 10px;
+}
+.transfer-preview h3 {
+  color: var(--green);
+  font-size: 13px;
+}
+.transfer-preview .transfer-content {
+  margin-top: 8px;
+}
+dialog[open]:has(> .transfer-heading) {
+  width: min(88vw, 620px);
+}
+.transfer-heading p {
+  margin-bottom: 3px;
+}
+.transfer-heading strong {
+  color: var(--green);
+}
+dialog[open] > .transfer-list {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  scroll-padding-top: 46px;
+}
+.transfer-group {
+  background: var(--mist);
+  padding: 10px 14px;
+  font-size: 13px;
+  position: sticky;
+  top: 0;
+}
+.transfer-group label {
+  color: var(--green);
+}
+.transfer-choice {
+  flex-direction: row;
+  align-items: flex-start;
+  padding: 10px 14px;
+  border-top: 1px solid var(--line);
+}
+.transfer-choice:has(:checked),
+.transfer-choice:hover:has(:enabled) {
+  background: #f1faf6;
+}
+.transfer-choice:has(:disabled) {
+  color: var(--soft);
+}
+.transfer-choice > small {
+  color: #88621e;
+}
+.transfer-content {
+  display: block;
+  font-size: 13px;
+  font-weight: 400;
+}
+.transfer-content > small {
+  margin-left: 9px;
+  color: var(--green);
+  white-space: nowrap;
+}
+.transfer-content svg {
+  font-size: 13px;
+  margin-right: 2px;
+}
+.transfer-content > span {
+  display: block;
+  white-space: pre-wrap;
+  margin-top: 3px;
+}
+@media (max-height: 680px) {
+  dialog[open]:has(> .archive-password, > .archive-preview, > .transfer-heading) {
+    padding: 14px 20px;
+    gap: 8px;
+  }
+  .su7-archive .archive-password,
+  .su7-archive .archive-preview {
+    gap: 9px;
+  }
+  .archive-password label {
+    gap: 4px;
+  }
+  .archive-password input[type='password'] {
+    padding: 6px 10px;
+  }
+  .archive-password .transfer-export {
+    padding: 8px 12px;
+  }
+  .archive-preview > .item {
+    gap: 5px;
+    padding: 10px 14px;
+  }
+  .archive-preview summary {
+    padding: 4px 0;
+  }
+}
+@media (max-height: 570px) {
+  dialog[open]:has(> .transfer-heading) {
+    max-height: 95vh;
+  }
+  .transfer-group {
+    padding: 4px 12px;
+  }
+  .transfer-choice {
+    padding: 4px 12px;
+    line-height: 1.4;
+  }
+  .transfer-choice .transfer-content > span {
+    margin-top: 1px;
+  }
+}

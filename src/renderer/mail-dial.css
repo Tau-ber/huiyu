@@ -1,0 +1,181 @@
+dialog.mail-dial[open] {
+  width: min(780px, 95vw);
+  height: min(585px, 94vh);
+  max-height: 94vh;
+  padding: 16px 21px;
+  gap: 12px;
+  overflow: hidden;
+}
+.health-actions .open-mail-dial {
+  color: #0e675a;
+  background: var(--mist);
+}
+.mail-dial-head {
+  gap: 12px;
+}
+.mail-dial-filter > div {
+  position: relative;
+}
+.mail-dial-filter svg {
+  position: absolute;
+  left: 11px;
+  color: var(--soft);
+  pointer-events: none;
+}
+.mail-dial-filter input {
+  padding-left: 37px;
+}
+.mail-dial-filter select {
+  min-width: 126px;
+}
+.mail-dial-tabs {
+  gap: 5px;
+  font-variant-numeric: tabular-nums;
+}
+.mail-dial-tabs button {
+  padding: 6px 10px;
+  font-size: 13px;
+}
+.mail-dial-tabs button[aria-pressed='true'] {
+  color: #075b50;
+  background: var(--light);
+}
+.mail-dial-tabs span {
+  font-weight: 600;
+  font-size: 12px;
+}
+.mail-dial-tabs small {
+  text-align: right;
+  padding-right: 5px;
+}
+dialog[open] > .mail-dial-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(245px, 42%) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  border: 1px solid #dce7e4;
+  border-radius: 14px;
+  overflow: hidden;
+}
+.mail-dial-list {
+  overflow-y: auto;
+  background: #f6f9f8;
+  border-right: 1px solid var(--line);
+  padding: 6px;
+  scroll-padding: 6px;
+}
+.mail-dial-list:focus-visible,
+.mail-dial-text:focus-visible {
+  outline: 2px solid #449a8c;
+  outline-offset: -2px;
+}
+.mail-dial-list button {
+  justify-content: flex-start;
+  width: 100%;
+  text-align: left;
+  padding: 10px;
+  gap: 10px;
+}
+.mail-dial-list [aria-selected='true'] {
+  color: #104d43;
+  background: #e0f0eb;
+  box-shadow: inset 3px 0 var(--green);
+}
+.mail-dial-list strong {
+  font-size: 13px;
+}
+.mail-dial-list .row,
+.mail-dial-preview strong {
+  margin-bottom: 2px;
+}
+.mail-dial-list .row small,
+.mail-dial-state,
+.mail-dial-preview > .row {
+  flex: none;
+}
+.mail-dial-preview {
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 18px;
+}
+.mail-dial .attention {
+  color: #8c501b;
+}
+.mail-draft {
+  border-radius: 6px;
+  padding: 2px 7px;
+  color: #0b6659;
+  background: var(--light);
+}
+.mail-dial-text {
+  flex: 1;
+  overflow-y: auto;
+  white-space: pre-wrap;
+  line-height: 1.75;
+  padding: 4px 6px 4px 1px;
+}
+.mail-dial-text small {
+  display: block;
+  margin-bottom: 8px;
+}
+.mail-dial-state {
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+  font-variant-numeric: tabular-nums;
+}
+.mail-dial-empty {
+  grid-column: 1 / -1;
+  flex: 1;
+  display: grid;
+  gap: 9px;
+  place-content: center;
+  justify-items: center;
+  color: var(--soft);
+}
+.mail-dial-empty > svg {
+  font-size: 32px;
+  color: var(--green);
+}
+.mail-dial-empty button {
+  color: #0e675a;
+  background: var(--mist);
+}
+.mail-dial-foot {
+  gap: 16px;
+}
+#mail-dial-help {
+  font-size: 13px;
+}
+#mail-dial-help small {
+  display: block;
+  margin-top: 2px;
+}
+.mail-dial-foot .knob .dial {
+  width: 48px;
+  height: 48px;
+  padding: 0;
+}
+@media (max-height: 660px) {
+  dialog.mail-dial[open] {
+    padding: 12px 17px 14px;
+    gap: 8px;
+  }
+  .mail-dial-preview {
+    padding: 13px;
+    gap: 9px;
+  }
+}
+@media (max-width: 830px) {
+  .row.health-actions {
+    gap: 4px;
+  }
+  .row.health-actions button {
+    padding: 5px;
+  }
+  .row.health-actions button svg {
+    display: none;
+  }
+}

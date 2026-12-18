@@ -1,0 +1,130 @@
+// Use real windows, separate local drafts and simulated chat only.
+import assert from 'node:assert/strict'
+import { offlineWindow } from './offline-window.mjs'
+
+await offlineWindow('resume', async ({ page, q, btn, click, visible, shot, size }) => {
+  const draft = q('.composer textarea')
+  const list = q('dialog[aria-label="续聊清单"]')
+  const rows = q('.resume-row')
+  const note = page.getByLabel('续聊便签', { exact: true })
+  const send = async (text, i) => {
+    await draft.fill(text)
+    await page.getByTitle('发送', { exact: true }).click()
+    await visible(q('article.theirs[data-status=done]').nth(i))
+  }
+  const openSaved = async () => {
+    await click('续聊')
+    await visible(list)
+    await list.getByRole('button', { name: '留到下次', exact: true }).click()
+  }
+  const close = async () => {
+    await list.getByTitle('关闭', { exact: true }).click()
+    await list.waitFor({ state: 'hidden' })
+  }
+  const read = () => page.evaluate(async () => (await window.companion.run({ op: 'read' })).state)
+  const first = '给我一个十分钟散步时能做的观察小游戏。'
+  const plan = '明天晚饭后，先去河边走十分钟。'
+  const next = plan + '\n如果下雨，就改成在家拉伸。'
+  const original = '周末还想约朋友一起去。'
+  const other = '还有一处测试没补完。'
+  await size(1150, 790)
+  await send(first, 0)
+  const start = await read()
+  await click('留到下次')
+  await note.fill(plan)
+  await shot('resume-edit')
+  await click('保存到续聊')
+  await visible(btn('已留存'))
+  await click('已留存')
+  await page.waitForFunction(
+    (value) => document.querySelector('[aria-label="续聊便签"]')?.value === value,
+    plan,
+  )
+  await note.fill(next)
+  await click('保存修改')
+  await note.waitFor({ state: 'hidden' })
+  await send('想让周末也过得轻松些。', 1)
+  await draft.fill(original)
+  await click('编程')
+  await visible(q('.modes button[aria-pressed=true]').filter({ hasText: '编程' }))
+  await send('TypeError: Cannot read properties of undefined，怎么排查？', 0)
+  const coding = await read()
+  await click('留到下次')
+  await click('保存到续聊')
+  await visible(btn('已留存'))
+  await draft.fill(other)
+  console.log('通过 · 留存提问、修改多行便签、只留位置，两种模式均可保存')
+
+  const mod = process.platform === 'darwin' ? 'Meta' : 'Control'
+  await draft.press(mod + '+Shift+o')
+  await visible(rows.nth(1))
+  assert.equal(await rows.count(), 2)
+  await page.getByLabel('续聊模式').selectOption('陪伴')
+  assert.equal(await rows.count(), 1)
+  await rows.getByText('打开会话', { exact: true }).click()
+  await visible(q('.mine.found').filter({ hasText: '过得轻松' }))
+  assert.equal((await read()).room, start.room)
+  assert.equal(await draft.inputValue(), original)
+  await click('编程')
+  await visible(q('.modes button[aria-pressed=true]').filter({ hasText: '编程' }))
+  assert.equal(await draft.inputValue(), other)
+  await openSaved()
+  await visible(q('.resume-note'))
+  if (process.env.SU7_SHOTS) await q('.toast').waitFor({ state: 'hidden' })
+  await shot('resume')
+  await size(720, 550)
+  const search = page.getByLabel('搜索续聊')
+  await search.fill('拉伸')
+  assert.equal(await rows.count(), 1)
+  await shot('resume-small')
+  await click('带上便签')
+  await list.waitFor({ state: 'hidden' })
+  await visible(q('.mine.found').filter({ hasText: first }))
+  assert.equal(await draft.inputValue(), original + '\n\n' + next)
+  await openSaved()
+  await click('带上便签')
+  await list.waitFor({ state: 'hidden' })
+  await visible(q('.mine.found').filter({ hasText: first }))
+  assert.equal(await draft.inputValue(), original + '\n\n' + next)
+  assert.equal((await read()).lines.length, 4)
+  assert.ok(!JSON.stringify(await read()).includes(plan))
+  console.log(
+    '通过 · 快捷键、最近会话、模式筛选、跨模式回到原轮、720 × 550 便签检索，保留草稿且重复操作不叠加',
+  )
+
+  await click('编程')
+  await visible(q('.modes button[aria-pressed=true]').filter({ hasText: '编程' }))
+  assert.equal((await read()).room, coding.room)
+  assert.equal(await draft.inputValue(), other)
+  await openSaved()
+  await rows.filter({ hasText: plan }).getByText('回到原文').click()
+  await visible(q('.mine.found').filter({ hasText: first }))
+  assert.equal(await draft.inputValue(), original + '\n\n' + next)
+  await q('.person[title="澄海"]').click()
+  await openSaved()
+  await visible(q('.resume-empty'))
+  assert.equal(await rows.count(), 0)
+  assert.ok(!(await list.innerText()).includes(plan))
+  await close()
+  await q('.person[title="白龙星遥"]').click()
+  await page.reload()
+  await visible(btn('续聊'))
+  await openSaved()
+  await visible(q('.resume-note'))
+  assert.equal(await rows.count(), 2)
+  console.log('通过 · 原文定位不改草稿，切换角色隔离，窗口重载后两处标记可访问')
+
+  const remove = () => rows.filter({ hasText: plan }).getByRole('button', { name: '移除标记' }).click()
+  await remove()
+  await q('dialog[aria-label="请确认"]').getByText('取消', { exact: true }).click()
+  await remove()
+  await q('dialog[aria-label="请确认"]').getByText('确认', { exact: true }).click()
+  await q('.resume-note').waitFor({ state: 'hidden' })
+  assert.equal(await rows.count(), 1)
+  await close()
+  const end = await read()
+  assert.deepEqual(end.marked, [])
+  assert.equal(end.lines.length, 4)
+  assert.equal(end.lines[0].content, first)
+  console.log('通过 · 移除取消与确认、原对话保留、无调用模型或社交平台')
+})

@@ -1,0 +1,245 @@
+/* Conversation navigation and sharing */
+.pin-room {
+  justify-content: flex-start;
+  align-self: flex-start;
+  color: var(--green);
+  padding-left: 2px;
+}
+.return-line {
+  padding: 5px 20px;
+  flex: none;
+  background: #f0f6f4;
+  color: #516d67;
+  font-size: 12px;
+  gap: 6px;
+}
+.return-line svg {
+  font-size: 16px;
+}
+.return-line button {
+  font-size: 12px;
+  font-weight: 600;
+  color: #155c52;
+  flex-shrink: 0;
+}
+.draft-mark {
+  color: #935722;
+  flex: none;
+  font-size: 11px;
+}
+dialog:has(.send-destination) {
+  width: min(90vw, 560px);
+  max-height: 90vh;
+  overflow: hidden;
+  gap: 13px;
+}
+.send-destination {
+  padding: 12px 14px;
+  background: var(--mist);
+  border-radius: 11px;
+}
+.send-destination strong {
+  font-size: 15px;
+  overflow-wrap: anywhere;
+  color: #14473e;
+}
+.send-destination small {
+  flex-shrink: 0;
+  max-width: 50%;
+}
+.send-destination .address {
+  padding: 0;
+  margin-top: 4px;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+  max-height: 54px;
+  color: #4d6762;
+}
+dialog[open] .send-content {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  padding-right: 4px;
+  overscroll-behavior: contain;
+}
+.send-content > details {
+  border-bottom: 1px solid #ecf0ee;
+  padding: 3px 0;
+}
+.send-content > details[open] {
+  padding-bottom: 9px;
+}
+.send-content > details > summary {
+  font-size: 14px;
+}
+.send-content summary {
+  cursor: pointer;
+}
+.send-choice button {
+  padding: 4px 0;
+  color: var(--green);
+  font-size: 13px;
+}
+.send-choice small {
+  display: block;
+  margin-top: 4px;
+}
+.send-choice small svg {
+  color: var(--green);
+  font-size: 15px;
+  margin-right: 5px;
+}
+.send-choice small + small {
+  color: #8d5c1d;
+}
+.choose-context {
+  margin: 10px 0 2px;
+}
+.pick-tabs {
+  gap: 3px;
+  background: var(--mist);
+  padding: 4px 6px;
+  border-radius: 10px;
+}
+.pick-tabs button {
+  font-size: 13px;
+  padding: 5px 9px;
+}
+.pick-tabs svg {
+  font-size: 16px;
+}
+.pick-tabs button[aria-pressed='true'] {
+  color: var(--green);
+  background: white;
+  box-shadow: 0 1px 4px #13493c1a;
+}
+.choices {
+  padding: 4px 8px;
+}
+.choices > small {
+  display: block;
+  padding: 12px 0;
+}
+.pick-entry {
+  padding: 10px 0;
+}
+.pick-entry + .pick-entry {
+  border-top: 1px solid var(--line);
+}
+.pick-entry label,
+.pick-entry.check,
+.include-traits {
+  gap: 10px;
+  cursor: pointer;
+}
+.pick-entry input,
+.include-traits input {
+  padding: 0;
+  flex-shrink: 0;
+}
+.pick-entry summary {
+  font-size: 12px;
+  margin: 2px 0 0 26px;
+  padding: 0;
+  font-weight: 400;
+  color: #53716a;
+}
+.pick-entry .raw {
+  overflow-wrap: anywhere;
+  font-weight: 400;
+  line-height: 1.7;
+}
+.include-traits {
+  padding: 8px;
+  background: #f8faf9;
+  border-radius: 9px;
+}
+.share-actions {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+@container (max-width:660px) {
+  .tools .check-label {
+    display: none;
+  }
+  .tools button {
+    padding-inline: 6px;
+  }
+}
+@container (max-width:400px) {
+  .tools .model {
+    max-width: 31%;
+    padding-inline: 6px;
+  }
+  .tools .model i {
+    display: none;
+  }
+  .tools button {
+    gap: 4px;
+  }
+  .return-line {
+    padding-inline: 10px;
+  }
+}
+dialog:has(.search-results) {
+  overflow: hidden;
+  max-height: 88vh;
+}
+dialog[open] > .search-results {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 2px;
+}
+.search-results button {
+  flex-shrink: 0;
+}
+.search-results button[data-chosen='true'] {
+  background: #edf6f2;
+  color: #23574b;
+}
+.search-filters select {
+  font-size: 13px;
+  padding: 6px;
+}
+.search-filters small {
+  text-align: right;
+}
+.search-results mark {
+  background: #ffedb7;
+  color: inherit;
+  border-radius: 3px;
+}
+.send-destination strong,
+.send-destination small {
+  overflow: auto;
+  max-height: 46px;
+}
+.send-content .pick-tabs {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  box-shadow: 0 3px 0 #fff;
+}
+.pick-entry {
+  scroll-margin-top: 46px;
+}
+@media (max-height: 620px) {
+  dialog:has(.send-destination) {
+    gap: 7px;
+    padding: 14px 18px;
+    max-height: 94vh;
+  }
+  .share-actions {
+    padding-top: 8px;
+  }
+  .send-destination {
+    padding: 8px 10px;
+  }
+}
+@container (max-width: 440px) {
+  .tools .phrase-trigger span {
+    display: none;
+  }
+}

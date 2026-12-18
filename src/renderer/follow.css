@@ -1,0 +1,81 @@
+.bond .follow-setting {
+  padding: 12px 14px;
+  gap: 6px;
+  border-radius: 12px;
+  background: #eef7f4;
+}
+.follow-setting svg {
+  color: var(--green);
+  font-size: 15px;
+}
+.carry-hint {
+  padding: 4px 4px 4px 0;
+  background: #edf7f4;
+  border-radius: 10px;
+  margin-bottom: 9px;
+}
+.carry-hint button {
+  font-size: 12px;
+  color: #126153;
+  padding: 5px 8px;
+  flex-shrink: 0;
+}
+.carry-hint svg {
+  font-size: 15px;
+}
+.carry-hint button.grow {
+  justify-content: flex-start;
+  flex: 1 1 0;
+}
+.carry-hint b {
+  flex: none;
+}
+.carry-hint span {
+  color: #477067;
+}
+.use-summary {
+  background: var(--mist);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+  padding: 12px 15px;
+  border-radius: 12px;
+}
+.use-summary strong {
+  font-size: 15px;
+  color: #19544a;
+}
+dialog[open] > .used-list {
+  flex: 0 1 auto;
+  min-height: 50px;
+  overflow: auto;
+  padding-inline: 4px;
+}
+.used-row {
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 10px;
+}
+.used-row + .used-row {
+  padding-top: 7px;
+}
+.used-row button {
+  font-size: 12px;
+  color: var(--soft);
+}
+.used-row p {
+  font-size: 14px;
+}
+.send-content .once-option {
+  margin: 10px 0;
+  font-size: 13px;
+}
+.send-content .carry-note {
+  padding: 8px 12px;
+  margin-top: 6px;
+  color: #176357;
+  font-size: 13px;
+  border-radius: 7px;
+  background: var(--light);
+  overflow-wrap: anywhere;
+}

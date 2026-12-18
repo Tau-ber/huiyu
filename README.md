@@ -1,0 +1,86 @@
+# 洄语 Huiyu
+
+**换一个模型，也能和同一个角色接着聊。** 洄语是面向 macOS 和 Windows 的中文桌面 AI 客户端。你可以给每个角色留下不同的记忆，在日常聊天和编程之间切换，发送前查看模型会收到哪些内容。
+
+名字取自鱼的洄游和人与人的对话。项目原名 **SU7 Companion**。没有 SU7 键盘、模型密钥或社交账号，也能用内置的本地模拟体验完整流程。
+
+![洄语的聊天窗口与角色列表](docs/screens/home.png)
+
+[快速试用](#快速试用) · [连接模型](docs/MODEL.md) · [QQ、微信与 Telegram](docs/SOCIAL.md) · [SU7 设备](docs/DEVICE.md) · [使用手册](docs/GUIDE.md) · [构建与测试](docs/BUILD.md)
+
+## 快速试用
+
+### 从源码启动
+
+使用 **Node.js 24、npm 11** 和 Git。在 macOS 终端或 Windows PowerShell 中运行以下命令。Windows 如遇脚本执行限制，可将 `npm` 写成 `npm.cmd`。
+
+```sh
+git clone https://github.com/Tau-ber/huiyu.git
+cd huiyu
+npm ci
+npm start
+```
+
+第一次安装依赖和准备 Electron 运行时需要联网。已有源码压缩包时，先解压，在包含 `package.json` 的目录执行最后两行。[下载与启动排错](docs/BUILD.md)
+
+### 用三分钟试试角色记忆
+
+1. **留下称呼。** 首次打开默认选中白龙星遥。点「试用示例」，再到「记忆 → 待确认」保存称呼。也可以直接说「叫我小雨」，由你决定是否保存。
+2. **重启再问。** 新建会话，问「你记得我叫什么吗？」。切到澄海再问一遍，看看两位角色各自记住了什么。
+3. **看看下一次请求。** 回到星遥，打开「记忆 → 下次请求」。检查人设、记忆和历史，尝试暂停一条记忆。已写在历史里的内容需要另外排除。
+
+内置「本地模拟」用固定规则回复，适合验证交互。要进行真实推理，在「模型服务」中添加兼容 Chat Completions 的文本服务，填写接口地址和模型 ID。可以连接[本机 Qwen](docs/REAL-MODEL.md)，也可以使用自己信任的服务。外部服务可能计费，仓库不附模型权重或密钥。
+
+## 可以做什么
+
+| 想做的事 | 入口与操作 |
+| --- | --- |
+| 培养不同的角色 | [记忆与相处](docs/BOND.md)里调整语气、记录共同经历、确认或删除记忆。每个角色各自保存会话和记忆 |
+| 和角色一起排错 | 切到「编程」，粘贴报错，点「排错」生成可编辑的提问。编辑旧问题、重新生成会保留原会话供[回看对照](docs/HISTORY.md) |
+| 接着上次的话题 | 用 [续聊清单](docs/RESUME.md)保存原问题和便签。再次打开时定位到原会话 |
+| 换模型或换电脑 | 查看[发送范围](docs/ONCE.md)，按需排除历史。换机可用[加密私人备份](docs/ARCHIVE.md)迁移角色，键位用[方案文件](docs/LAYOUT-FILES.md)单独迁移 |
+| 少碰鼠标 | 在「SU7 设备」启用虚拟九键和旋钮，试用继续、停止、选择会话和选信。实体设备需授权、验证身份后手动启用映射 |
+
+## 把机器人来信放进同一个收件箱
+
+在「社交消息」分别为 QQ、微信、Telegram 选「本地模拟」。点「旋钮选信」，搜索 **日语**，按 ↑ ↓ 预览，回车打开。可以手写回复，或核对拟稿范围后请角色帮忙。**选信只打开原信，发出前还要核对对象和内容。**
+
+![在不同平台的来信之间用键盘或旋钮选择](docs/screens/mail-dial.png)
+
+| 连接 | 支持的范围 |
+| --- | --- |
+| [QQ 机器人](docs/QQ.md) | 使用开放平台 AppID 与 AppSecret，接收机器人单聊和群内提及机器人的文字 |
+| [微信 ClawBot](docs/WEIXIN.md) | 扫码配对，仅处理绑定本人发给机器人的文字 |
+| [Telegram Bot](docs/TELEGRAM.md) | 使用专用 Bot Token，接收机器人私聊文字，按原会话和话题回复 |
+
+默认不连接任何平台。实际连接需要相应账号权限和网络条件。客户端不读取个人聊天数据库或通讯录，也不会代发给任意联系人。来信和回复草稿只在本次运行中暂存。详见[选信指南](docs/MAIL-DIAL.md)与[社交数据范围](docs/SOCIAL.md)。
+
+## 本机数据与升级
+
+- 从 SU7 Companion 升级，请先保留未发送的草稿并完全退出旧版。洄语沿用原资料目录，macOS 为 `~/Library/Application Support/SU7 Companion/`，Windows 为 `%APPDATA%\SU7 Companion\`。原有 `.su7` 备份、人格卡和键位文件可继续读取。
+- 旧版真实凭据的跨版本读取尚未实机验证。如果提示无法读取系统保护的密钥，请检查系统授权，再按需重新填写模型或机器人凭据。聊天与记忆无须重建。
+- 本机聊天库为 SQLite，未额外加密。保存模型或机器人凭据时使用系统加密能力。连接外部模型后，对方能看到你选择发送的内容。可以查看[数据与授权](docs/DATA.md)并撤回授权。
+- 公开分享角色时选「导出已保存的人设」，先检查自填文字。私人备份含私聊和记忆，请勿把它、数据库、密钥、配对码或真实来信贴进公开 Issue。
+
+## 开发与验证
+
+```sh
+npm run check
+npm test
+npm run build
+npm run verify:source
+npm run smoke
+```
+
+交互测试需要可运行 Electron 的桌面环境，使用[独立的隐藏窗口](docs/BACKGROUND.md)。无需模型密钥、社交账号或实体键盘。`npm run mock` 可启动本机兼容接口进行开发联调。`npm run verify:source` 可检查文件范围和文档链接。
+
+| 目标 | 打包命令 | 解压后打开 |
+| --- | --- | --- |
+| Apple 芯片 Mac | `npm run package -- mac` | `Huiyu.app` |
+| Windows 11 x64 | `npm run package -- win` | 完整保留解压目录，打开 `Huiyu.exe` |
+
+产物在 `release/<版本号>/`。Mac 在 macOS 上打包，使用本机签名，未经 Apple 公证。Windows 包未做发行签名。当前验证以 Mac 后台运行和模拟设备为主，Windows 实机、实体 SU7 和真实社交账号仍需单独联调。
+
+界面使用 React、Phosphor Icons 和本地打包的 Markdown 组件。构建生成的 `dist/THIRD_PARTY_NOTICES.md` 列出了前端依赖及其许可，随应用一起打包。
+
+源码入口包括[主进程](src/main/main.ts)、[桌面界面](src/renderer/main.tsx)、[共享逻辑](src/shared/)、[设备适配](src/device/)和[测试](tests/)。继续开发请看[项目状态](STATUS.md)、[设计与迭代记录](docs/DEVELOPMENT.md)及[验收记录](docs/VALIDATION.md)。

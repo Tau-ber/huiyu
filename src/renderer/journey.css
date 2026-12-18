@@ -1,0 +1,131 @@
+.bond .memory .row:last-child {
+  margin: 2px 3px 0;
+  min-height: 26px;
+}
+.bond .source-link,
+.trail-entry button {
+  padding: 4px 5px;
+  font-size: 12px;
+  color: var(--green);
+  gap: 4px;
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+.bond .source-link svg,
+.trail-entry button svg {
+  font-size: 15px;
+}
+.bond .bond-tabs button {
+  padding-inline: 3px;
+}
+.bond .conflict-note {
+  color: #88581c;
+}
+.compare-list {
+  overflow: auto;
+  max-height: 42vh;
+  padding: 2px;
+}
+.compare-list p {
+  padding: 9px 12px;
+  border-radius: 8px;
+  background: var(--mist);
+  margin: 5px 0 10px;
+}
+.compare-list p.revised {
+  background: var(--light);
+  color: #104c42;
+}
+.why-recall {
+  padding: 4px 0 6px;
+}
+.why-recall + .why-recall {
+  border-top: 1px solid var(--line);
+}
+.why-recall p {
+  margin-top: 3px;
+  font-size: 13px;
+}
+.trail-head {
+  padding: 17px;
+  background: linear-gradient(118deg, #eff8f3, #ebf5f3);
+  border-radius: 14px;
+  color: #1f524b;
+}
+.trail-head .row > svg {
+  font-size: 23px;
+  color: var(--green);
+}
+.trail-head p {
+  line-height: 1.6;
+  color: #526b66;
+  font-size: 13px;
+  margin: 7px 0 13px;
+}
+.trail-head button {
+  padding: 7px 11px;
+  font-size: 13px;
+}
+.trail-head button svg {
+  font-size: 15px;
+}
+.trail-head .outline {
+  background: white;
+}
+.trail-filter select {
+  font-size: 13px;
+  padding: 6px 9px;
+}
+.trail {
+  margin-left: 12px;
+  padding-left: 23px;
+  border-left: 1px solid #d3e5df;
+}
+.trail h3 {
+  font-size: 14px;
+  margin: 2px 0 9px;
+  color: #3a5d57;
+}
+.trail-entry {
+  position: relative;
+  padding-bottom: 17px;
+}
+.trail-entry > .row {
+  gap: 2px;
+}
+.trail-entry .raw {
+  line-height: 1.65;
+  font-size: 14px;
+  margin: 1px 0 5px;
+}
+.trail-dot {
+  position: absolute;
+  left: -36px;
+  color: var(--green);
+  background: white;
+  width: 24px;
+  height: 28px;
+  display: grid;
+  place-items: center;
+}
+.trail-dot.goal {
+  color: #ab6a1d;
+}
+.trail-entry.inactive p,
+.trail-entry.inactive .trail-dot {
+  color: var(--soft);
+}
+.trail-entry .row:last-child {
+  margin-left: -5px;
+}
+.line-time {
+  display: none;
+  text-align: right;
+  margin: 0 3px 6px;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.found .line-time,
+.thread:has(.page-link) .line-time {
+  display: block;
+}

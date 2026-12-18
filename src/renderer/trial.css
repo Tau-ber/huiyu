@@ -1,0 +1,110 @@
+dialog[open]:has(.trial-box) {
+  width: min(580px, 90vw);
+  max-height: 93vh;
+  gap: 12px;
+  padding: 20px 23px;
+  overflow: auto;
+}
+.practice-top .seal,
+.trial-answer .seal {
+  width: 30px;
+  height: 30px;
+  font-size: 14px;
+}
+.practice-top small {
+  color: var(--green);
+  flex: none;
+}
+.practice-top small svg {
+  font-size: 15px;
+  margin-right: 4px;
+}
+.trial-tabs {
+  gap: 4px;
+  border-radius: 12px;
+  padding: 4px;
+  background: var(--mist);
+}
+.trial-tabs button {
+  flex: 1;
+  font-size: 13px;
+}
+.trial-tabs button[aria-pressed='true'] {
+  background: white;
+  color: #116458;
+  box-shadow: 0 1px 5px #21453a17;
+}
+.voice-label {
+  text-align: center;
+  margin-top: -7px;
+}
+dialog[open] > .trial-box {
+  display: flex;
+  flex: 0 1 328px;
+  flex-direction: column;
+  background: #f6f9f8;
+  overflow: hidden;
+  border-radius: 14px;
+  min-height: 155px;
+}
+.example-tabs {
+  border-bottom: 1px solid var(--line);
+  padding: 5px 11px;
+  gap: 4px;
+}
+.example-tabs button {
+  font-size: 13px;
+}
+.example-tabs button[aria-pressed='true'] {
+  color: #10594e;
+  font-weight: 600;
+  background: #deefea;
+}
+.trial-turns {
+  overflow: auto;
+  overscroll-behavior: contain;
+  flex: 1;
+  padding: 13px 16px;
+}
+.trial-mine {
+  width: fit-content;
+  margin: 0 0 14px auto;
+  background: #daefe9;
+  padding: 8px 13px;
+  border-radius: 13px 3px 13px 13px;
+}
+.trial-answer {
+  align-items: start;
+  margin: 8px 7px 15px 0;
+  gap: 12px;
+}
+.trial-answer .body {
+  font-size: 14px;
+  line-height: 1.75;
+  padding-top: 2px;
+}
+.trial-follow {
+  padding: 6px 13px 12px;
+}
+.trial-follow button {
+  color: var(--green);
+  font-size: 12px;
+  border: 1px solid #cfe6e1;
+  background: white;
+  padding: 6px 12px;
+  border-radius: 18px;
+}
+@media (max-height: 630px) {
+  dialog[open]:has(.trial-box) {
+    gap: 8px;
+    padding: 13px 18px;
+  }
+  .trial-tabs button,
+  .example-tabs button,
+  .trial-follow button {
+    padding-block: 4px;
+  }
+  .trial-follow {
+    padding: 4px 10px 7px;
+  }
+}

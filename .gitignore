@@ -1,0 +1,25 @@
+node_modules/
+dist/
+release/
+.tmp/
+*.log
+*.db*
+*.sqlite*
+.env*
+.DS_Store
+
+# Local verification snapshots and user exports
+/docs/v[0-9]*/
+/docs/test-output.txt
+*.su7
+*.db-*
+*.sqlite-*
+*.pem
+*.p12
+*.key
+*.zip
+*.dmg
+*.exe
+*.app/
+*.local
+.npmrc

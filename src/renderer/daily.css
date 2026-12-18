@@ -1,0 +1,80 @@
+.welcome .daily-topics,
+.daily-topics > div {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  flex-wrap: wrap;
+}
+.welcome .daily-topics {
+  margin-top: 27px;
+  gap: 13px;
+  white-space: nowrap;
+}
+.welcome .daily-topics button {
+  border-radius: 20px;
+  border: 1px solid var(--line);
+  background: #ffffffeb;
+  padding: 6px 11px;
+  font-size: 13px;
+  gap: 5px;
+}
+.welcome .daily-topics button:hover {
+  color: var(--green);
+  border-color: #c4ded6;
+  background: #f0f9f6;
+}
+.welcome .daily-topics svg {
+  font-size: 16px;
+  color: var(--green);
+}
+.welcome .daily-topics button:nth-child(2) svg {
+  color: #796593;
+}
+.welcome .daily-topics .daily-next {
+  border-color: transparent;
+  background: transparent;
+  color: #546b66;
+  font-size: 12px;
+  padding-inline: 4px;
+  gap: 4px;
+}
+.daily-topics .daily-next svg {
+  color: inherit;
+}
+@media (max-height: 730px) {
+  .feed .welcome:has(.daily-topics) {
+    padding-block: 14px;
+  }
+  .welcome .daily-topics {
+    margin-top: 15px;
+  }
+}
+@media (max-height: 600px) {
+  .feed .welcome:has(.daily-topics) {
+    padding-block: 10px;
+  }
+  .feed .welcome:has(.daily-topics) .emblem {
+    width: 106px;
+    height: 78px;
+    margin-bottom: 7px;
+  }
+  .welcome:has(.daily-topics) .seal.big {
+    width: 64px;
+    height: 64px;
+    font-size: 31px;
+  }
+  .welcome:has(.daily-topics) > p {
+    margin-block: 5px 12px;
+  }
+}
+@container (width < 560px) {
+  .welcome .daily-topics,
+  .daily-topics > div {
+    gap: 6px;
+  }
+  .welcome .daily-topics button {
+    padding-inline: 8px;
+    gap: 4px;
+  }
+}

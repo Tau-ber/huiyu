@@ -1,0 +1,120 @@
+dialog[open]:has(> .dial-picker) {
+  width: min(560px, 90vw);
+  max-height: min(92vh, 720px);
+  overflow: hidden;
+}
+dialog[open] > .dial-picker {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  flex: 1 1 auto;
+  gap: 12px;
+}
+.dial-owner {
+  color: var(--soft);
+  max-width: 44%;
+}
+.dial-filter {
+  color: var(--soft);
+  flex: none;
+  padding-inline: 12px;
+  border-radius: 10px;
+  background: var(--mist);
+  border: 1px solid var(--line);
+}
+.dial-filter:focus-within {
+  border-color: #428d80;
+}
+dialog .dial-filter input[type='search'] {
+  background: none;
+  border: 0;
+  outline: 0;
+  box-shadow: none;
+  color: #20312f;
+  padding-inline: 2px;
+}
+.dial-filter small,
+.dial-choice small {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.dial-results {
+  overflow: auto;
+  min-height: 0;
+  max-height: 305px;
+  overscroll-behavior: contain;
+}
+.dial-results:empty {
+  display: none;
+}
+button.dial-choice {
+  text-align: left;
+  width: 100%;
+  padding: 8px 12px;
+  gap: 12px;
+  color: inherit;
+  border: 1px solid transparent;
+}
+.dial-choice[aria-selected='true'],
+.dial-choice[aria-selected='true']:hover:not(:disabled) {
+  background: var(--light);
+  border-color: #acd9cf;
+  color: #095f51;
+}
+.dial-choice[aria-selected='false'] svg {
+  visibility: hidden;
+}
+.dial-choice[aria-selected='true'] small {
+  color: var(--green);
+}
+.dial-summary {
+  display: block;
+  color: var(--soft);
+  font-weight: 400;
+  font-size: 13px;
+  margin-top: 3px;
+}
+.dial-empty {
+  padding: 26px 12px;
+  text-align: center;
+  color: var(--soft);
+}
+.dial-detail {
+  flex: none;
+  max-height: min(120px, 17vh);
+  padding: 10px 14px;
+  border-radius: 9px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  overflow: auto;
+  background: var(--mist);
+}
+.dial-detail p {
+  font-size: 13px;
+}
+.dial-footer {
+  flex: none;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+.dial-footer .knob {
+  gap: 10px;
+  margin-top: 0;
+}
+@media (max-height: 680px) {
+  dialog[open]:has(> .dial-picker) {
+    max-height: 95vh;
+    padding: 12px 20px 16px;
+    gap: 6px;
+  }
+  dialog[open] > .dial-picker {
+    gap: 8px;
+  }
+  .dial-detail {
+    max-height: 76px;
+    padding: 7px 12px;
+  }
+  .dial-footer {
+    padding-top: 6px;
+  }
+}

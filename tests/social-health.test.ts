@@ -1,0 +1,327 @@
+import test, { type TestContext } from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { setImmediate as tick } from 'node:timers/promises'
+import { SocialHub } from '../src/main/social/hub'
+import type { BotHooks, Connector, Incoming } from '../src/main/social/types'
+import { Store } from '../src/main/store'
+import { Vault } from '../src/main/vault'
+import {
+  inboxLimit,
+  socialCount,
+  urgentWindow,
+  type Platform,
+  type SocialCommand,
+  type SocialCount,
+} from '../src/shared/social'
+
+const account = '11112222'
+const secret = 'synthetic-health-test'
+const connect = { op: 'connect', platform: 'qq', id: account, secret, remember: false } as const
+const drop = { op: 'demoDrop', platform: 'qq' } as const
+const demo = { op: 'demo', platform: 'qq' } as const
+const fixed = 1_800_000_000_000
+function fixture(t: TestContext) {
+  const dir = mkdtempSync(join(tmpdir(), 'su7-connection-'))
+  const db = new Store(':memory:')
+  const storage = {
+    isEncryptionAvailable: () => false,
+    getSelectedStorageBackend: () => 'basic_text' as const,
+    encryptString: (): never => assert.fail(),
+    decryptString: (): never => assert.fail(),
+  }
+  const counts: SocialCount[] = []
+  const links: {
+    hooks: BotHooks
+    fail: () => void
+    ready: () => void
+    deliver: (key: string, m?: Partial<Incoming>) => void
+  }[] = []
+  const fake: Connector = (credentials, hooks) =>
+    new Promise((resolve, reject) => {
+      assert.ok(credentials)
+      hooks.signal.addEventListener('abort', () => resolve(), { once: true })
+      links.push({
+        hooks,
+        ready: () => hooks.ready(credentials),
+        fail: () => reject(Error('断线 ' + secret)),
+        deliver: (key, m = {}) =>
+          hooks.incoming({
+            key,
+            peer: 'USER42',
+            text: '收到的消息正文',
+            group: false,
+            author: '模拟联系人',
+            reply: async () => {},
+            ...m,
+          }),
+      })
+    })
+  const unused: Connector = async () => assert.fail()
+  const hub = new SocialHub(
+    db,
+    new Vault(dir, storage),
+    new Vault(join(dir, 'social'), storage),
+    { qq: fake, weixin: unused, telegram: unused },
+    (c) => counts.push(c),
+  )
+  t.after(() => {
+    hub.close()
+    db.db.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  const run = async (c: SocialCommand) => {
+    const r = await hub.run(c)
+    assert.equal(r.error, undefined)
+    return r
+  }
+  const open = async (remember = false) => {
+    await run({ ...connect, remember })
+    const l = links.at(-1)!
+    l.ready()
+    return l
+  }
+  const read = () => hub.snapshot()
+  const link = (p: Platform = 'qq') => read().links.find((l) => l.platform === p)!
+  const prepare = async () => {
+    const id = read().letters[0].id
+    const { review } = await run({ op: 'reply', id, text: '已核对的回复正文' })
+    return { op: 'confirm', id, token: review!.token } as const
+  }
+  return { hub, counts, links, run, open, read, link, prepare, badge: () => counts.at(-1)! }
+}
+
+test('连接诊断按真实阶段标记时间，仅统计成功入箱和受理回执，历史快照不回写', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: fixed })
+  const f = fixture(t)
+  assert.equal(f.link().stats, undefined)
+  await f.run(connect)
+  const l = f.links[0]
+  const connecting = f.link().stats
+  assert.deepEqual(connecting, { startedAt: fixed, received: 0, sent: 0, discarded: 0, replayed: 0 })
+  l.deliver('too-early')
+  t.mock.timers.tick(100)
+  l.ready()
+  t.mock.timers.tick(200)
+  l.deliver('first')
+  l.deliver('first')
+  l.deliver('bad', { text: '' })
+  const before = f.link().stats!
+  assert.equal(before.received, 1)
+  assert.equal(before.sent, 0)
+  t.mock.timers.tick(500)
+  await f.run(await f.prepare())
+  l.deliver('first')
+  await f.run({ op: 'clearDone', ids: [f.read().letters[0].id] })
+  assert.deepEqual(f.link().stats, {
+    startedAt: fixed,
+    readyAt: fixed + 100,
+    lastReceivedAt: fixed + 300,
+    lastSentAt: fixed + 800,
+    received: 1,
+    sent: 1,
+    discarded: 1,
+    replayed: 1,
+  })
+  assert.equal(before.sent, 0)
+  assert.equal(connecting.readyAt, undefined)
+  assert.deepEqual(f.badge(), socialCount(f.read()))
+  assert.equal(f.badge().discarded, 1)
+  t.mock.timers.tick(100)
+  l.fail()
+  await tick()
+  assert.equal(f.link().stats!.failedAt, fixed + 900)
+  assert.equal(f.badge().errors, 1)
+  assert.doesNotMatch(
+    JSON.stringify([f.link(), f.counts]),
+    /USER42|模拟联系人|正文|11112222|synthetic-health/,
+  )
+  await f.run({ op: 'disconnect', platform: 'qq' })
+  assert.equal(f.link().stats, undefined)
+  assert.equal(f.badge().errors, 0)
+})
+
+test('模拟断线不会影响其他平台，真实连接、未连接、重复触发都不能演练', async (t) => {
+  const f = fixture(t)
+  assert.ok((await f.hub.run(drop)).error)
+  await f.run(demo)
+  await f.run(await f.prepare())
+  await f.run({ op: 'example', platform: 'qq', text: '待回复' })
+  await f.run({ op: 'demo', platform: 'weixin' })
+  const other = f.link('weixin')
+  const old = f.link().stats!
+  assert.equal(old.readyAt, old.startedAt)
+  assert.equal(old.received, 2)
+  assert.equal(old.sent, 1)
+  await f.run(drop)
+  assert.equal(f.link().phase, 'error')
+  assert.match(f.link().status, /模拟连接已中断/)
+  assert.equal(f.badge().demo, 1)
+  assert.equal(f.badge().pending, 1)
+  assert.equal(f.badge().errors, 1)
+  assert.ok((await f.hub.run(drop)).error)
+  const ids = f
+    .read()
+    .letters.filter((m) => m.platform === 'qq')
+    .map((m) => m.id)
+  assert.equal(ids.length, 2)
+  await f.run({ ...demo, replaceIds: ids.reverse() })
+  assert.equal(f.link().stats!.received, 1)
+  assert.equal(f.link().stats!.sent, 0)
+  assert.deepEqual(f.link('weixin'), other)
+  await f.run({ op: 'disconnect', platform: 'qq' })
+  await f.run(connect)
+  assert.ok((await f.hub.run(drop)).error)
+  f.links[0].ready()
+  assert.ok((await f.hub.run(drop)).error)
+  assert.equal(f.link().phase, 'online')
+  assert.equal(f.links[0].hooks.signal.aborted, false)
+})
+
+test('重连前必须逐项核对，拒绝过时、重复、他平台和缺失的清单，保留旧收件及凭据', async (t) => {
+  const f = fixture(t)
+  const l = await f.open(true)
+  l.deliver('a')
+  l.deliver('b')
+  await f.run({ op: 'demo', platform: 'telegram' })
+  l.fail()
+  await tick()
+  const before = f.read()
+  const [other, b, a] = before.letters
+  const restore = { op: 'restore', platform: 'qq' } as const
+  for (const command of [restore, demo, connect]) {
+    for (const replaceIds of [
+      undefined,
+      [],
+      [a.id],
+      [a.id, a.id],
+      [a.id, other.id],
+      [b.id, a.id, other.id],
+    ]) {
+      const result = await f.hub.run({ ...command, replaceIds })
+      assert.match(result.error!, /核对/)
+      assert.deepEqual(result.inbox, before)
+      assert.equal(f.links.length, 1)
+    }
+  }
+  await f.run({ op: 'discard', id: b.id })
+  assert.ok((await f.hub.run({ ...restore, replaceIds: [a.id, b.id] })).error)
+  assert.equal(f.links.length, 1)
+  await f.run({ ...restore, replaceIds: [a.id] })
+  f.links[1].ready()
+  assert.equal(f.link().phase, 'online')
+  assert.equal(f.link().stats!.received, 0)
+  assert.deepEqual(f.read().letters, [other])
+})
+test('回执到达前断线，提醒待核实，迟到的旧账号事件与回执均不污染新连接', async (t) => {
+  const f = fixture(t)
+  const old = await f.open()
+  let finish!: () => void
+  old.deliver('uncertain', {
+    reply: () =>
+      new Promise((resolve) => {
+        finish = resolve
+      }),
+  })
+  const prepared = await f.prepare()
+  const sending = f.hub.run(prepared)
+  assert.equal(f.badge().unknown, 0)
+  old.fail()
+  await tick()
+  assert.equal(f.badge().unknown, 1)
+  assert.equal(f.link().stats!.sent, 0)
+  assert.equal(f.link().stats!.lastSentAt, undefined)
+  assert.ok((await f.hub.run(connect)).error)
+  await f.run({ ...connect, id: '33334444', replaceIds: [prepared.id] })
+  const fresh = f.links[1]
+  fresh.ready()
+  fresh.deliver('uncertain')
+  const next = f.read()
+  assert.equal(f.link().stats!.received, 1)
+  assert.equal(f.badge().unknown, 0)
+  old.deliver('late')
+  old.hooks.status('旧连接')
+  old.ready()
+  finish()
+  assert.ok((await sending).error)
+  assert.deepEqual(f.read(), next)
+  assert.equal(f.link().stats!.sent, 0)
+})
+test('不打开面板也会在剩十分钟及到期时发送最新计数，多个计时器顺序稳定', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: fixed })
+  const f = fixture(t)
+  const l = await f.open()
+  l.deliver('first', { expiresAt: fixed + urgentWindow + 2000 })
+  l.deliver('second', { expiresAt: fixed + urgentWindow + 4000 })
+  assert.equal(f.badge().urgent, 0)
+  const n = f.counts.length
+  t.mock.timers.tick(1999)
+  assert.equal(f.counts.length, n)
+  t.mock.timers.tick(1)
+  assert.equal(f.badge().urgent, 1)
+  t.mock.timers.tick(2000)
+  assert.equal(f.badge().urgent, 2)
+  t.mock.timers.tick(urgentWindow - 2000)
+  assert.equal(f.badge().pending, 1)
+  assert.equal(f.badge().urgent, 1)
+  t.mock.timers.tick(2000)
+  assert.equal(f.badge().pending, 0)
+  assert.equal(f.badge().urgent, 0)
+  assert.equal(f.counts.length, n + 4)
+})
+test('休眠后重新进入提醒窗口，回复或断开取消定时，无离线残留提醒', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: fixed })
+  const f = fixture(t)
+  await f.run(demo)
+  t.mock.timers.setTime(fixed + 55 * 60_000)
+  f.hub.resume()
+  assert.equal(f.badge().urgent, 1)
+  await f.run(await f.prepare())
+  assert.equal(f.badge().urgent, 0)
+  const n = f.counts.length
+  t.mock.timers.tick(600_000)
+  assert.equal(f.counts.length, n)
+  await f.run({ op: 'example', platform: 'qq', text: '另一封' })
+  await f.run(drop)
+  assert.equal(f.badge().pending, 0)
+  const afterDrop = f.counts.length
+  t.mock.timers.tick(3600_000)
+  assert.equal(f.counts.length, afterDrop)
+})
+test('满箱按可替换空间判断，待核实和发送中受保护，失效后自动腾位', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: fixed })
+  const f = fixture(t)
+  const l = await f.open()
+  let fail!: () => void
+  l.deliver('first', {
+    reply: () =>
+      new Promise((_, reject) => {
+        fail = () => reject(Error('超时'))
+      }),
+  })
+  const prepared = await f.prepare()
+  for (let i = 1; i < inboxLimit; i++) l.deliver(String(i), i === 1 ? { expiresAt: fixed + 1000 } : {})
+  assert.equal(f.badge().full, true)
+  const attempted = f.hub.run(prepared)
+  assert.equal(f.badge().full, true)
+  assert.equal(f.badge().pending, inboxLimit - 1)
+  fail()
+  assert.ok((await attempted).error)
+  assert.equal(f.badge().full, true)
+  assert.equal(f.badge().unknown, 1)
+  l.deliver('too-many')
+  assert.equal(f.link().stats!.discarded, 1)
+  t.mock.timers.tick(1000)
+  assert.equal(f.badge().full, false)
+  assert.equal(f.read().letters.length, inboxLimit)
+  l.deliver('too-many')
+  assert.equal(f.badge().full, true)
+  assert.equal(f.link().stats!.received, inboxLimit + 1)
+  assert.deepEqual(f.badge(), socialCount(f.read()))
+  await f.run(await f.prepare())
+  assert.equal(f.read().letters.length, inboxLimit)
+  assert.equal(f.badge().full, false)
+  assert.equal(f.badge().unknown, 1)
+})

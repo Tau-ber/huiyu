@@ -1,0 +1,25 @@
+.companion-break {
+  background: #edf7f3;
+  color: #185f52;
+  border-bottom: 1px solid #d6ebe3;
+  padding: 5px 20px;
+  font-size: 13px;
+  flex: none;
+}
+.companion-break button {
+  padding: 5px;
+  color: inherit;
+}
+.companion-break svg {
+  flex: none;
+  font-size: 18px;
+}
+body:has(dialog[open], main .preview) .companion-break {
+  display: none;
+}
+@container (max-width: 520px) {
+  .companion-break {
+    font-size: 12px;
+    padding: 4px 10px;
+  }
+}

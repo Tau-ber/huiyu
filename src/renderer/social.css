@@ -1,0 +1,352 @@
+dialog[aria-label='社交消息'] {
+  width: min(900px, 95vw);
+  height: min(685px, 94vh);
+  max-height: 94vh;
+  padding: 17px 23px 14px;
+  gap: 12px;
+  overflow: hidden;
+}
+dialog[open] > .social-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(184px, 29%) 1fr;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+.social-nav {
+  display: flex;
+  flex-direction: column;
+  background: #f6f9f8;
+  border-right: 1px solid var(--line);
+  padding: 8px;
+  overflow-y: auto;
+}
+.social-heading {
+  font-weight: 550;
+  color: #536b67;
+  font-size: 12px;
+  padding: 8px 10px;
+}
+.bot-item,
+.letter {
+  display: flex;
+  text-align: left;
+  justify-content: flex-start;
+  width: 100%;
+  padding: 11px;
+  gap: 10px;
+}
+.bot-item > svg {
+  font-size: 15px;
+  color: #82908e;
+}
+.bot-item small,
+.letter small,
+.social-sample small {
+  display: block;
+  font-size: 12px;
+  margin-top: 1px;
+}
+.bot-item[aria-pressed='true'],
+.letter[aria-pressed='true'] {
+  color: #104d43;
+  background: #e0f0eb;
+}
+.bot-item + .social-heading {
+  border-top: 1px solid #dce6e3;
+  padding-top: 15px;
+  margin-top: 12px;
+}
+.bot-mark {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+}
+.bot-mark svg {
+  font-size: 22px;
+}
+.bot-mark.qq {
+  color: #2685cb;
+  background: #e1effc;
+}
+.bot-mark.weixin {
+  color: #128144;
+  background: #dcf4e4;
+}
+.bot-mark.telegram {
+  color: #117da7;
+  background: #ddf3fa;
+}
+.bot-online,
+.bot-demo {
+  color: var(--green);
+}
+.bot-error,
+.social-error {
+  color: var(--red);
+}
+.social-error {
+  padding: 10px;
+  background: #fff5f2;
+  border-radius: 9px;
+  font-size: 13px;
+  margin-bottom: 10px;
+}
+.social-empty {
+  display: block;
+  padding: 12px 11px 18px;
+  line-height: 1.7;
+}
+.letter-list {
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 70px;
+}
+.letter {
+  display: block;
+}
+.letter strong {
+  font-weight: 550;
+}
+.letter .row small {
+  flex: none;
+}
+.letter > small {
+  white-space: nowrap;
+}
+.social-content {
+  padding: 23px 27px 25px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  background: white;
+}
+.social-form,
+.letter-view {
+  max-width: 510px;
+  margin: auto;
+}
+.social-form > p {
+  font-size: 13px;
+  line-height: 1.75;
+  color: #4f6662;
+}
+.bot-title {
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 16px;
+}
+.bot-title .bot-mark {
+  width: 43px;
+  height: 43px;
+  border-radius: 14px;
+}
+.bot-title .bot-mark svg {
+  font-size: 27px;
+}
+.social-sample {
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+  padding-top: 18px;
+}
+.social-qr {
+  text-align: center;
+}
+.social-qr small {
+  display: block;
+}
+.social-foot {
+  line-height: 1.6;
+}
+.social-foot svg {
+  margin-right: 4px;
+  font-size: 15px;
+}
+.bot-bubble,
+.social-review,
+.review-peer p,
+.social-notes {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.bot-bubble {
+  width: fit-content;
+  max-width: 94%;
+  background: var(--mist);
+  max-height: 198px;
+  overflow: auto;
+  line-height: 1.75;
+  padding: 11px 14px;
+  border-radius: 4px 14px 14px;
+  user-select: text;
+}
+.mine-bot {
+  margin-left: auto;
+  background: #def1eb;
+  border-radius: 14px 4px 14px 14px;
+}
+.bot-reply {
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+  gap: 10px;
+}
+.reply-tools > strong {
+  flex-basis: 4em;
+}
+.bot-reply .seal {
+  width: 30px;
+  height: 30px;
+  font-size: 15px;
+}
+.bot-reply select {
+  max-width: 44%;
+}
+.bot-reply textarea {
+  border: 1px solid #d0dedb;
+  border-radius: 10px;
+  display: block;
+  resize: vertical;
+  width: 100%;
+  padding: 12px;
+  line-height: 1.7;
+  min-height: 84px;
+  outline-color: var(--green);
+}
+.social-review,
+.review-peer p {
+  background: var(--mist);
+  padding: 12px;
+  border-radius: 10px;
+  max-height: 34vh;
+  overflow: auto;
+  font-size: 13px;
+  user-select: text;
+}
+.review-peer p {
+  max-height: 12vh;
+  margin-top: 6px;
+  background: #fafbfb;
+}
+@media (max-height: 660px), (max-width: 860px) {
+  dialog[aria-label='社交消息'] {
+    padding: 10px 14px 12px;
+    gap: 8px;
+  }
+  .social-content {
+    padding: 15px 17px;
+  }
+  .bot-item,
+  .letter {
+    padding: 7px 9px;
+  }
+  .bot-title {
+    padding-bottom: 10px;
+  }
+  .social-form,
+  .letter-view {
+    gap: 11px;
+  }
+  .social-nav {
+    padding: 5px;
+  }
+  .bot-item + .social-heading {
+    margin-top: 7px;
+    padding-top: 10px;
+  }
+  .social-foot {
+    font-size: 11px;
+  }
+  .bot-reply .outline,
+  .bot-reply .primary {
+    padding: 8px 11px;
+  }
+  .navfoot button {
+    padding-block: 7px;
+  }
+}
+
+.mock-unknown {
+  font-size: 12px;
+  gap: 3px;
+  color: var(--soft);
+}
+.letter-check {
+  display: grid;
+  gap: 8px;
+  padding: 15px;
+  border-radius: 12px;
+  background: #fff6ea;
+  font-size: 13px;
+  line-height: 1.65;
+  color: #834418;
+}
+.letter-check.reviewed {
+  background: var(--mist);
+  color: #365650;
+}
+.letter-check > button {
+  justify-self: end;
+}
+.letter-check > dialog {
+  color: #20312f;
+}
+.letter-check .attempt-text,
+.attempt-detail p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  user-select: text;
+}
+.attempt-text {
+  color: #243d37;
+  background: white;
+  border-radius: 9px;
+  padding: 10px 12px;
+  overflow: auto;
+  max-height: 22vh;
+}
+.attempt-detail {
+  background: var(--mist);
+  border-radius: 12px;
+  padding: 13px 15px;
+  font-size: 13px;
+  line-height: 1.65;
+  max-height: 33vh;
+  overflow: auto;
+}
+.attempt-detail p {
+  margin: 5px 0;
+}
+.attempt-detail .attempt-text {
+  max-height: none;
+  margin-bottom: 0;
+}
+.check-options label {
+  cursor: pointer;
+  flex: 1;
+  border: 1px solid #dce5e0;
+  padding: 10px;
+  border-radius: 9px;
+}
+.check-options label:has(:checked) {
+  color: var(--green);
+  border-color: var(--green);
+  background: #eef8f5;
+}
+.check-options input[type='radio'] {
+  cursor: pointer;
+  width: 16px;
+  height: 16px;
+  margin: 0 2px;
+  accent-color: var(--green);
+}
+@media (max-height: 640px) {
+  dialog[aria-label='记录核实结果'] {
+    padding: 16px 19px;
+    max-height: 94vh;
+    gap: 9px;
+  }
+}

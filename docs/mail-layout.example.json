@@ -1,0 +1,21 @@
+{
+  "format": "su7-companion/key-layouts",
+  "version": 2,
+  "layouts": [
+    {
+      "name": "旋钮收件",
+      "mapping": [
+        "continue",
+        "stop",
+        "new",
+        "prev",
+        "confirm",
+        "next",
+        "mode",
+        "inbox",
+        "none"
+      ],
+      "dial": "person"
+    }
+  ]
+}

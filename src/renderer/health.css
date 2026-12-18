@@ -1,0 +1,166 @@
+.health-actions button,
+.old-mail button {
+  font-size: 12px;
+  padding: 5px 8px;
+  gap: 5px;
+}
+.open-health {
+  background: #f0f6f4;
+  color: #176956;
+}
+.open-health svg {
+  font-size: 17px;
+}
+.health-actions button.urgent,
+.old-mail {
+  color: #90551d;
+  background: #fff3df;
+}
+.old-mail {
+  padding: 8px 12px;
+  border-radius: 10px;
+}
+.old-mail small,
+.old-mail button {
+  color: inherit;
+}
+dialog[aria-label='连接诊断'] {
+  width: min(555px, 90vw);
+}
+.health-switch {
+  padding: 4px;
+  background: var(--mist);
+  border-radius: 12px;
+}
+.health-switch button {
+  flex: 1;
+  padding: 7px 8px;
+  font-size: 13px;
+}
+.health-switch button[aria-pressed='true'] {
+  background: #fff;
+  box-shadow: 0 1px 3px #2647371a;
+}
+.link-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #b1b9b7;
+}
+.link-dot.online {
+  background: #139a79;
+}
+.link-dot.connecting,
+.link-dot.demo {
+  background: #4087bd;
+}
+.link-dot.error {
+  background: #ce692f;
+}
+.health-tip {
+  align-items: flex-start;
+  background: #edf7f4;
+  color: #166352;
+  padding: 14px;
+  border-radius: 12px;
+  gap: 11px;
+}
+.health-tip.error {
+  color: #8b491f;
+  background: #fff5e8;
+}
+.health-tip.off,
+.health-tip.connecting {
+  color: #455c62;
+  background: #eff4f6;
+}
+.health-tip > svg {
+  font-size: 20px;
+  flex: none;
+}
+.health-tip p {
+  font-size: 13px;
+  line-height: 1.7;
+  margin-top: 4px;
+}
+.health-history {
+  padding: 4px 1px 0;
+}
+.health-counts {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  border-bottom: 1px solid var(--line);
+  padding: 14px 0;
+}
+.health-counts span {
+  display: grid;
+  text-align: center;
+}
+.health-counts b {
+  font-size: 21px;
+  font-weight: 550;
+}
+.health-counts span + span {
+  border-left: 1px solid var(--line);
+}
+.health-history dl {
+  font-size: 12px;
+  display: grid;
+  grid-template-columns: auto 1fr auto 1fr;
+  gap: 8px 10px;
+  margin: 14px 0 0;
+}
+.health-history dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+}
+.health-history dt {
+  color: var(--soft);
+}
+.health-scope {
+  line-height: 1.7;
+}
+.health-scope svg {
+  vertical-align: -2px;
+}
+.bot-termination button {
+  flex: 1;
+}
+.replace-list {
+  max-height: 38vh;
+  overflow: auto;
+  padding: 0 4px;
+}
+.replace-list > div {
+  padding: 9px 0;
+  border-bottom: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+.replace-list p {
+  font-size: 13px;
+  color: #40514b;
+  white-space: pre-wrap;
+}
+.replace-list .row small {
+  flex: none;
+}
+.review-unknown {
+  background: #fff5e8;
+  color: #8b491f;
+  padding: 10px 14px;
+  font-size: 13px;
+  border-radius: 12px;
+}
+@media (max-height: 650px) {
+  dialog[aria-label='连接诊断'] {
+    padding: 14px 20px;
+    gap: 8px;
+    max-height: 94vh;
+  }
+  .health-counts {
+    padding: 8px 0;
+  }
+  .health-tip {
+    padding: 10px;
+  }
+}

@@ -1,0 +1,371 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  Alarm,
+  ArrowRight,
+  ChatsCircle,
+  ClockCountdown,
+  Check,
+  MagnifyingGlass,
+  Trash,
+  X,
+} from '@phosphor-icons/react'
+import {
+  botName,
+  inboxLimit,
+  platforms,
+  reviewOutcomes,
+  type Letter,
+  type Inbox,
+  type Platform,
+} from '../shared/social'
+import {
+  canClear,
+  defaults,
+  expired,
+  pending,
+  remaining,
+  soon,
+  statusLabel,
+  type Filters,
+} from '../shared/inbox'
+import { Modal } from './ui'
+import { Backlog } from './Backlog'
+import './inbox.css'
+
+export function useNow(letters?: Letter[]) {
+  const [time, update] = useState(() => Date.now())
+  useEffect(() => {
+    // On wake the last deadline may already have elapsed. Refresh the time
+    // once even when there is no active deadline left to schedule.
+    if (!letters?.some((l) => l.expiresAt && l.state === 'pending')) return
+    let timer = 0
+    const tick = () => {
+      const current = Date.now()
+      update(current)
+      const waits = letters.flatMap((l) =>
+        l.state === 'pending' && l.expiresAt && l.expiresAt > current && !l.expired
+          ? [l.expiresAt - current]
+          : [],
+      )
+      if (waits.length)
+        timer = window.setTimeout(
+          tick,
+          Math.min(...waits.map((n) => (n <= 60000 ? n % 1000 || 1000 : n % 60000 || 60000))) + 10,
+        )
+    }
+    tick()
+    return () => window.clearTimeout(timer)
+  }, [letters])
+  return time
+}
+
+export function Deadline({ m, now }: { m: Letter; now: number }) {
+  if (m.expiresAt === undefined || m.state !== 'pending' || expired(m, now)) return null
+  return (
+    <small
+      className={'reply-time' + (soon(m, now) ? ' urgent' : '')}
+      title={'回复截止 ' + new Date(m.expiresAt).toLocaleString('zh-CN', { hour12: false })}
+    >
+      <ClockCountdown />
+      {remaining(m.expiresAt - now)}
+    </small>
+  )
+}
+
+function Status({ m, now, draft }: { m: Letter; now: number; draft?: string }) {
+  if (m.state === 'unknown') return <small className="urgent">待核实</small>
+  if (m.state === 'sending') return <small>发送中</small>
+  if (m.state === 'sent') return <small>{m.demo ? '已模拟' : '已受理'}</small>
+  if (m.state === 'reviewed') return <small>已核实</small>
+  if (expired(m, now)) return <small>已过期</small>
+  if (soon(m, now)) return <Deadline m={m} now={now} />
+  return <small className="bot-online">{m.working ? '拟稿中' : draft?.trim() ? '草稿' : '待回复'}</small>
+}
+type Props = {
+  box: Inbox
+  now: number
+  drafts: Record<string, string>
+  current?: Letter
+  filter: Filters
+  list: Letter[]
+  onSelect: (m: Letter) => void
+  change: (f: Filters) => void
+  clear: (ids: string[]) => Promise<boolean>
+  discardPending: (ids: string[], version: number) => Promise<boolean>
+}
+export function InboxList({
+  box,
+  now,
+  current,
+  filter,
+  list,
+  drafts,
+  onSelect,
+  change,
+  clear,
+  discardPending,
+}: Props) {
+  const [backlog, showBacklog] = useState(false)
+  const [confirm, setConfirm] = useState<Letter[]>()
+  const [busy, wait] = useState(false)
+  const scroll = useRef<HTMLDivElement>(null)
+  const eligible = list.filter(canClear)
+  const anchor = filter.only && box.letters.find((m) => m.id === filter.only)
+  const restricted = !!(filter.query || filter.platform !== 'all' || filter.only || filter.status !== 'all')
+  const pendingCount = list.filter((m) => pending(m, now)).length
+  const reset = () => change(defaults)
+  useEffect(() => {
+    if (scroll.current) scroll.current.scrollTop = 0
+  }, [filter])
+  useEffect(() => {
+    if (backlog) return
+    scroll.current?.querySelector('[aria-pressed=true]')?.scrollIntoView({ block: 'nearest' })
+  }, [current?.id, filter.only, backlog])
+  return (
+    <>
+      <div className="inbox-heading row">
+        <strong>收件箱</strong>
+        <small className="grow">
+          {list.length} 条{pendingCount ? ' · ' + pendingCount + ' 待回复' : ''}
+        </small>
+        <button
+          className="sort-inbox"
+          aria-pressed={filter.urgentFirst}
+          title="优先显示最早到期的待回复消息"
+          onClick={() => change({ ...filter, urgentFirst: !filter.urgentFirst })}
+        >
+          <Alarm />
+          到期优先
+        </button>
+      </div>
+      <div className="social-filters">
+        <div className="mail-search row">
+          <MagnifyingGlass />
+          <input
+            placeholder="找人、来信或回复"
+            aria-label="搜索社交消息"
+            value={filter.query}
+            maxLength={100}
+            onChange={(e) => change({ ...filter, query: e.target.value })}
+            onKeyDown={(e) => {
+              if (e.nativeEvent.isComposing) return
+              if (e.key === 'Escape' && filter.query) {
+                e.preventDefault()
+                change({ ...filter, query: '' })
+              }
+              if (e.key === 'Enter' && list[0]) {
+                e.preventDefault()
+                onSelect(list[0])
+              }
+              if (e.key === 'ArrowDown') {
+                e.preventDefault()
+                scroll.current?.querySelector('button')?.focus()
+              }
+            }}
+          />
+          {filter.query && (
+            <button title="清除搜索" onClick={() => change({ ...filter, query: '' })}>
+              <X />
+            </button>
+          )}
+        </div>
+        <div className="row mail-pickers">
+          <select
+            aria-label="筛选平台"
+            value={filter.platform}
+            onChange={(e) =>
+              change({ ...filter, only: undefined, platform: e.target.value as Platform | 'all' })
+            }
+          >
+            <option value="all">全部平台</option>
+            {platforms.map((p) => (
+              <option key={p} value={p}>
+                {botName[p]}
+              </option>
+            ))}
+          </select>
+          <select
+            aria-label="筛选状态"
+            value={filter.status}
+            onChange={(e) => change({ ...filter, status: e.target.value as Filters['status'] })}
+          >
+            {Object.entries(statusLabel).map(([key, name]) => (
+              <option key={key} value={key}>
+                {name}
+              </option>
+            ))}
+          </select>
+        </div>
+        {filter.only && (
+          <button
+            className="mail-thread"
+            title="解除会话筛选"
+            onClick={() => change({ ...filter, only: undefined, platform: 'all' })}
+          >
+            <ChatsCircle />
+            <span className="grow clip">
+              {anchor
+                ? (anchor.group ? anchor.peer : anchor.author) +
+                  (anchor.thread ? ' · 话题 ' + anchor.thread : '')
+                : '原来信已移除'}
+            </span>
+            <X />
+          </button>
+        )}
+      </div>
+      <div className="letter-list" ref={scroll}>
+        {list.length === 0 ? (
+          <div className="no-mail">
+            <small className="social-empty">
+              {restricted ? '没有符合条件的消息。' : '连接后，发给机器人的文字会出现在这里。'}
+            </small>
+          </div>
+        ) : (
+          list.map((m, index) => (
+            <button
+              className="letter"
+              key={m.id}
+              aria-pressed={current?.id === m.id}
+              onClick={() => onSelect(m)}
+              onKeyDown={(e) => {
+                if (!['ArrowDown', 'ArrowUp'].includes(e.key)) return
+                e.preventDefault()
+                scroll.current
+                  ?.querySelectorAll<HTMLButtonElement>('.letter')
+                  [index + (e.key === 'ArrowDown' ? 1 : -1)]?.focus()
+              }}
+            >
+              <span className="row">
+                <strong className="clip grow">{m.author}</strong>
+                <Status m={m} now={now} draft={drafts[m.id]} />
+              </span>
+              <small className="clip">
+                <span className={'mail-dot ' + m.platform} />
+                {botName[m.platform]}
+                {m.group ? ' 群聊' : ''}
+                {m.demo ? ' 模拟' : ''}
+                {m.thread ? ' · ' + m.thread : ''} · {m.text}
+              </small>
+            </button>
+          ))
+        )}
+      </div>
+      <div className="mail-bottom row">
+        <button className="open-backlog" onClick={() => showBacklog(true)}>
+          处理积压
+        </button>
+        {restricted ? (
+          <button onClick={reset}>重置筛选</button>
+        ) : (
+          <small>
+            {box.letters.length} / {inboxLimit}
+          </small>
+        )}
+        <span className="grow" />
+        <button
+          className="clear-done"
+          disabled={!eligible.length}
+          title="只清理当前列表中已回复、已核实和已过期的来信"
+          onClick={() => setConfirm(eligible)}
+        >
+          <Trash />
+          清理已处理{eligible.length ? ' ' + eligible.length : ''}
+        </button>
+      </div>
+      {backlog && (
+        <Backlog
+          box={box}
+          now={now}
+          drafts={drafts}
+          close={() => showBacklog(false)}
+          jump={(choice, m) => {
+            showBacklog(false)
+            change(choice)
+            onSelect(m)
+          }}
+          discardPending={discardPending}
+        />
+      )}
+      {confirm && (
+        <Modal title="清理已处理的来信？" close={() => setConfirm(undefined)}>
+          <p>
+            将从本机移除下列 {confirm.length}{' '}
+            条来信及回复。待回复、发送中和待核实的来信会保留。平台上的消息不受影响。
+          </p>
+          <div className="clear-preview">
+            {confirm.map((m) => (
+              <div key={m.id}>
+                <strong>
+                  {botName[m.platform]} · {m.author}
+                </strong>
+                <small>
+                  {m.group ? ' 群聊 ' : ''}
+                  {m.demo ? ' 模拟 ' : ''}
+                  {m.state === 'reviewed' && m.outcome
+                    ? '本机核实 · ' + reviewOutcomes[m.outcome]
+                    : m.state === 'sent'
+                      ? '已回复'
+                      : '已过期'}
+                </small>
+                {(m.peer !== m.author || m.thread) && (
+                  <small className="clear-address">
+                    {m.group ? '原群' : '私聊'} · {m.peer}
+                    {m.thread && ' · 话题 ' + m.thread}
+                  </small>
+                )}
+                <p className="clip" title={m.text}>
+                  {m.text}
+                </p>
+              </div>
+            ))}
+          </div>
+          <div className="row end">
+            <button autoFocus onClick={() => setConfirm(undefined)}>
+              取消
+            </button>
+            <button
+              className="outline danger"
+              disabled={busy}
+              onClick={async () => {
+                wait(true)
+                await clear(confirm.map((m) => m.id))
+                wait(false)
+                setConfirm(undefined)
+              }}
+            >
+              确认清理
+            </button>
+          </div>
+        </Modal>
+      )}
+    </>
+  )
+}
+export function ThreadActions({
+  m,
+  now,
+  only,
+  toggle,
+  advance,
+}: {
+  m: Letter
+  now: number
+  only: boolean
+  toggle: () => void
+  advance?: () => void
+}) {
+  return (
+    <div className="row mail-actions">
+      <button onClick={toggle} aria-pressed={only}>
+        {only ? <Check /> : <ChatsCircle />}
+        {only ? '显示全部会话' : '只看此会话'}
+      </button>
+      <span className="grow" />
+      <Deadline m={m} now={now} />
+      <button title="在筛选结果中查找下一条待回复来信" onClick={advance} disabled={!advance}>
+        下一条待回复
+        <ArrowRight />
+      </button>
+    </div>
+  )
+}

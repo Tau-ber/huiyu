@@ -1,0 +1,196 @@
+dialog[open]:has(> .backlog-footer) {
+  width: min(580px, 92vw);
+  max-height: 94vh;
+  gap: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.backlog-capacity {
+  padding: 13px 16px;
+  background: var(--mist);
+  border-radius: 12px;
+  color: #18584e;
+}
+.backlog-capacity span {
+  font-size: 13px;
+}
+.backlog-meter {
+  display: flex;
+  height: 6px;
+  border-radius: 6px;
+  overflow: hidden;
+  background: #dce7e4;
+  margin: 10px 0 6px;
+}
+.backlog-meter i:first-child {
+  background: var(--green);
+}
+.backlog-meter i:last-child {
+  background: #8dcdb9;
+}
+.backlog-capacity.blocked {
+  background: #fff5e8;
+  color: #894519;
+}
+.backlog-capacity.blocked small {
+  color: inherit;
+}
+.blocked .backlog-meter i:first-child {
+  background: #cb6c2c;
+}
+.backlog-jumps {
+  display: grid;
+  gap: 10px;
+  grid-template-columns: 1fr 1fr;
+}
+.backlog-jumps button {
+  gap: 10px;
+  text-align: left;
+  padding: 10px 12px;
+  color: #1f4a42;
+  border: 1px solid #dbe8e4;
+  border-radius: 12px;
+}
+.backlog-jumps svg:first-child {
+  color: var(--green);
+  font-size: 21px;
+}
+.backlog-jumps svg:last-child {
+  font-size: 16px;
+}
+.backlog-jumps span {
+  flex: 1;
+}
+.backlog-jumps small {
+  display: block;
+  margin-top: 2px;
+}
+.backlog-table {
+  border-spacing: 0;
+  font-size: 13px;
+}
+.backlog-table th {
+  font-weight: 550;
+  text-align: center;
+}
+.backlog-table thead th {
+  font-size: 12px;
+  padding-bottom: 6px;
+  color: #627471;
+  font-weight: 500;
+}
+.backlog-table tbody :is(td, th) {
+  padding: 7px 2px;
+  text-align: center;
+  border-top: 1px solid var(--line);
+}
+.backlog-table tr th:first-child {
+  text-align: left;
+  padding-left: 4px;
+}
+.backlog-table td {
+  width: 16%;
+}
+.backlog-table td > span {
+  color: #768681;
+}
+.backlog-table button {
+  min-width: 42px;
+  padding: 5px 12px;
+  color: #116857;
+  font-weight: 600;
+  background: #edf7f4;
+}
+.backlog-table button.warning {
+  background: #fff4e3;
+  color: #86471a;
+}
+.backlog-success {
+  padding: 7px 9px;
+  color: #116857;
+  font-size: 13px;
+  border-radius: 7px;
+  background: #edf7f4;
+}
+.backlog-footer {
+  border-top: 1px solid var(--line);
+  padding-top: 13px;
+  font-size: 13px;
+}
+.backlog-footer button {
+  color: var(--green);
+  padding: 8px 11px;
+}
+.backlog-footer button.primary {
+  color: white;
+}
+.backlog-footer button.danger {
+  color: var(--red);
+}
+.backlog-guide {
+  font-size: 13px;
+  color: #4e605a;
+  line-height: 1.7;
+}
+dialog[open] > .backlog-list {
+  flex: 0 1 auto;
+  min-height: 0;
+  max-height: 50vh;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding-right: 4px;
+}
+.backlog-line,
+.backlog-check {
+  font-size: 13px;
+  padding: 10px;
+  border-radius: 10px;
+}
+.backlog-line {
+  cursor: pointer;
+}
+.backlog-line:hover {
+  background: #f3f7f6;
+}
+.backlog-line:has(:checked) {
+  background: #e8f4f0;
+}
+.backlog-address {
+  justify-content: space-between;
+}
+.backlog-address small {
+  flex: none;
+}
+.backlog-address + small {
+  display: block;
+  margin-bottom: 4px;
+}
+.backlog-check {
+  background: var(--mist);
+}
+.backlog-check + .backlog-check {
+  margin-top: 8px;
+}
+.backlog-check p {
+  white-space: pre-wrap;
+}
+@media (max-height: 660px) {
+  dialog[open]:has(> .backlog-footer) {
+    gap: 8px;
+    padding: 12px 20px 16px;
+  }
+  .backlog-capacity {
+    padding: 8px 12px;
+  }
+  .backlog-meter {
+    margin: 6px 0 2px;
+  }
+  .backlog-table tbody :is(td, th) {
+    padding: 4px 2px;
+  }
+  .backlog-footer {
+    padding-top: 8px;
+  }
+  .backlog-jumps button {
+    padding: 6px 10px;
+  }
+}

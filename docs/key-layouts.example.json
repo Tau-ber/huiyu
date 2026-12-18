@@ -1,0 +1,51 @@
+{
+  "format": "su7-companion/key-layouts",
+  "version": 1,
+  "layouts": [
+    {
+      "name": "晚间聊天",
+      "mapping": [
+        "continue",
+        "stop",
+        "phrases",
+        "prev",
+        "confirm",
+        "next",
+        "resume",
+        "none",
+        "none"
+      ],
+      "dial": "person"
+    },
+    {
+      "name": "代码复盘",
+      "mapping": [
+        "continue",
+        "stop",
+        "ask",
+        "prev",
+        "confirm",
+        "next",
+        "resume",
+        "none",
+        "none"
+      ],
+      "dial": "room"
+    },
+    {
+      "name": "安静浏览",
+      "mapping": [
+        "none",
+        "stop",
+        "memory",
+        "prev",
+        "confirm",
+        "next",
+        "resume",
+        "none",
+        "none"
+      ],
+      "dial": "room"
+    }
+  ]
+}

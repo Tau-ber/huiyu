@@ -1,0 +1,135 @@
+.layout-controls {
+  display: grid;
+  gap: 7px;
+}
+.layout-controls .su7-presets,
+.layout-entry small,
+.layout-foot .row {
+  flex: none;
+}
+.layout-tools.row {
+  gap: 2px;
+}
+.layout-tools button {
+  gap: 4px;
+  padding: 5px 6px;
+  font-size: 13px;
+}
+.layout-tools span {
+  font-variant-numeric: tabular-nums;
+  color: var(--green);
+}
+dialog[open]:has(> .layout-body) {
+  width: min(88vw, 530px);
+}
+dialog[open] > .layout-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  outline: none;
+}
+.layout-entry {
+  padding: 12px 0;
+  display: grid;
+  gap: 5px;
+}
+.layout-entry .row .row {
+  gap: 2px;
+}
+.layout-entry strong,
+.layout-target {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.layout-entry + .layout-entry {
+  border-top: 1px solid var(--line);
+}
+.layout-entry .outline {
+  padding: 6px 11px;
+  margin-left: 6px;
+  color: var(--green);
+}
+.layout-notice {
+  font-size: 13px;
+  color: var(--green);
+}
+.layout-name input {
+  width: 100%;
+}
+.layout-counter {
+  margin: 5px 0 12px;
+}
+.layout-diagram {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+.layout-diagram > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 8px;
+  font-size: 13px;
+  border-radius: 8px;
+  background: var(--mist);
+}
+.layout-diagram > div:last-child {
+  grid-column: 1/-1;
+}
+.layout-target {
+  display: block;
+  margin-bottom: 10px;
+}
+.layout-diff {
+  width: 100%;
+  border-collapse: collapse;
+  text-align: left;
+  font-variant-numeric: tabular-nums;
+}
+.layout-diff th,
+.layout-diff td {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--line);
+}
+.layout-diff thead th {
+  font-size: 12px;
+  color: var(--soft);
+  font-weight: 500;
+  background: var(--mist);
+}
+.layout-diff tbody th {
+  font-size: 13px;
+  font-weight: 500;
+}
+.layout-diff td:last-child {
+  color: var(--green);
+  font-weight: 600;
+}
+.layout-diff td svg {
+  vertical-align: middle;
+  color: var(--soft);
+}
+.layout-warning {
+  color: #825316;
+  font-size: 13px;
+  margin-bottom: 9px;
+}
+.layout-foot {
+  border-top: 1px solid var(--line);
+  padding-top: 14px;
+}
+@media (max-height: 650px) {
+  dialog[open]:has(> .layout-body) {
+    gap: 10px;
+    max-height: 92vh;
+    padding: 15px 20px;
+  }
+  .layout-diff th,
+  .layout-diff td {
+    padding: 5px 8px;
+  }
+  .layout-foot {
+    padding-top: 10px;
+  }
+}

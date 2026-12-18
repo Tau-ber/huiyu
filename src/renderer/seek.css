@@ -1,0 +1,36 @@
+.app header .seek-trigger {
+  margin-left: auto;
+  font-size: 13px;
+}
+.app header .seek-trigger + .memorybtn {
+  margin-left: 0;
+}
+@container (max-width: 655px) {
+  .seek-trigger span {
+    display: none;
+  }
+  .app header .seek-trigger,
+  .app header .seek-trigger + .memorybtn {
+    padding-inline: 6px;
+  }
+}
+.seek-summary {
+  border-radius: 10px;
+  padding: 12px 14px;
+  background: var(--mist);
+  overflow-wrap: anywhere;
+}
+.seek-summary small {
+  display: block;
+  margin-top: 3px;
+}
+.seek-line.row {
+  align-items: end;
+}
+.seek-line button {
+  padding: 9px 14px;
+}
+.seek-line svg {
+  color: var(--green);
+  font-size: 16px;
+}

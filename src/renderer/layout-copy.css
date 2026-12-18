@@ -1,0 +1,444 @@
+dialog[open]:has(> .layout-body .layout-copy) {
+  width: min(92vw, 584px);
+}
+.layout-entry .layout-copy,
+.layout-copy-result button,
+.copy-tools button,
+.copy-revert {
+  font-size: 13px;
+  gap: 5px;
+  padding: 6px 8px;
+}
+.layout-copy svg,
+.layout-copy-result svg,
+.copy-tools svg,
+.copy-revert svg,
+.copy-context svg {
+  font-size: 16px;
+}
+.layout-copy-result {
+  margin: 5px 0 0;
+  border-radius: 9px;
+  background: #ebf7f2;
+  color: #09634f;
+  padding: 4px 6px 4px 13px;
+  font-size: 13px;
+}
+.layout-copy-result button,
+.copy-revert,
+.copy-tools .copy-toggle {
+  color: var(--green);
+}
+dialog[open]:has(> .layout-copy-dialog) {
+  width: min(95vw, 740px);
+  max-height: 94vh;
+  padding: 18px 24px 22px;
+}
+.copy-tools.row {
+  gap: 3px;
+}
+.copy-tools .copy-toggle {
+  margin-left: 7px;
+  background: var(--mist);
+  padding: 7px 11px;
+}
+.copy-tools .copy-toggle[aria-pressed='true'] {
+  background: var(--light);
+}
+dialog[open] > .layout-copy-dialog {
+  min-height: 0;
+  flex: 0 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  font-variant-numeric: tabular-nums;
+}
+.copy-identity {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1.4fr);
+  gap: 14px;
+  align-items: center;
+  flex: none;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.copy-identity > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.copy-identity > div small,
+.copy-identity label span {
+  color: #516862;
+  font-size: 13px;
+  flex: none;
+  font-weight: 500;
+}
+.copy-identity > div strong {
+  line-height: 1.45;
+  font-weight: 600;
+}
+.copy-identity > svg {
+  color: #78918b;
+}
+.copy-identity label {
+  display: flex;
+  flex-direction: row;
+  gap: 12px;
+  position: relative;
+  align-items: center;
+}
+.copy-identity label small {
+  position: absolute;
+  right: 11px;
+  pointer-events: none;
+}
+.pane .copy-identity input[aria-label] {
+  padding-right: 60px;
+  color: #153b34;
+  font-weight: 500;
+}
+.pane .copy-identity input[aria-invalid='true'] {
+  outline-color: var(--red);
+  border-color: var(--red);
+}
+.copy-content,
+.copy-review {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+  outline-color: var(--green);
+}
+.copy-content {
+  margin-block: -4px;
+  padding: 4px;
+}
+.copy-editor {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: 26px;
+  row-gap: 15px;
+}
+.copy-heading {
+  min-height: 31px;
+  margin-bottom: 9px;
+}
+.copy-heading strong {
+  font-weight: 600;
+}
+.copy-heading .copy-revert {
+  padding: 5px;
+}
+.copy-heading small {
+  color: #5a736b;
+}
+.copy-pad,
+.copy-options {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+}
+.copy-pad {
+  grid-template-rows: repeat(3, 65px) 44px;
+}
+.copy-pad button,
+.copy-options button,
+.copy-dials button {
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.4;
+  color: #314e48;
+  padding: 4px;
+  border-radius: 10px;
+  transition:
+    background-color 0.12s,
+    color 0.12s,
+    border-color 0.12s;
+}
+.copy-pad button {
+  background: #f0f5f3;
+  position: relative;
+  box-shadow: inset 0 -2px 0 #dce8e4;
+}
+.copy-pad button:last-child {
+  grid-column: 1/-1;
+  flex-direction: row;
+  gap: 12px;
+}
+.copy-pad strong {
+  font-weight: 550;
+}
+.copy-pad small {
+  color: #59716a;
+  letter-spacing: 0.035em;
+}
+.copy-pad button[data-changed='true'] {
+  background: #ddf4e9;
+  color: #085f4f;
+}
+.copy-pad button[data-changed='true']::after {
+  content: '';
+  position: absolute;
+  right: 9px;
+  top: 8px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--green);
+}
+.copy-pad button[aria-pressed='true'],
+.copy-pad button[aria-pressed='true']:hover:not(:disabled) {
+  background: #0e7565;
+  color: white;
+  box-shadow: inset 0 -2px 0 #085648;
+}
+.copy-pad button[aria-pressed='true'] small {
+  color: #e0f5ee;
+}
+.copy-pad button[aria-pressed='true']::after {
+  background: white;
+}
+.copy-options {
+  grid-template-rows: repeat(4, 50px) 32px;
+}
+.copy-options button:last-child {
+  grid-column: 1 / -1;
+  flex-direction: row;
+  align-items: center;
+}
+.copy-options button,
+.copy-dials button {
+  border: 1px solid #dfe9e6;
+  font-size: 13px;
+  background: white;
+  gap: 5px;
+}
+.copy-options svg,
+.copy-dials svg {
+  color: #55756c;
+}
+.copy-options button[aria-pressed='true'],
+.copy-dials button[aria-pressed='true'] {
+  border-color: #80bcaa;
+  background: #e4f6ef;
+  color: #075f4c;
+  font-weight: 600;
+}
+.copy-options [aria-pressed='true'] svg,
+.copy-dials [aria-pressed='true'] svg {
+  color: var(--green);
+}
+.copy-bindings {
+  display: flex;
+  flex-direction: column;
+}
+.copy-dials {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.copy-dials button {
+  padding: 16px 14px;
+  flex-direction: row;
+  gap: 12px;
+  justify-content: flex-start;
+  text-align: left;
+}
+.copy-dials span {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+}
+.copy-dials strong {
+  font-size: 14px;
+  font-weight: 600;
+}
+.copy-dials small {
+  font-weight: 400;
+}
+.copy-context {
+  grid-column: 1/-1;
+  background: var(--mist);
+  border-radius: 8px;
+  padding: 10px 13px;
+  color: #35524c;
+  font-size: 13px;
+}
+.copy-context strong {
+  color: #0b6958;
+}
+.copy-context span {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.copy-context small {
+  margin-left: auto;
+  color: #516660;
+}
+.copy-review {
+  height: 355px;
+  padding: 0 2px;
+  outline-offset: -1px;
+}
+.copy-review > p:not(.layout-warning) {
+  margin-bottom: 14px;
+}
+.copy-review .layout-diff thead th {
+  position: sticky;
+  top: 0;
+}
+.copy-footer {
+  flex: none;
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+}
+.copy-footer > .row:last-child,
+.copy-error button {
+  flex: none;
+}
+.copy-error {
+  font-size: 13px;
+}
+.copy-summary {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.copy-summary strong {
+  font-size: 13px;
+  color: #0a6c59;
+}
+.copy-discard p {
+  margin: 0 0 18px;
+}
+.copy-discard .row {
+  justify-content: flex-end;
+}
+@media (max-height: 675px) {
+  dialog[open]:has(> .layout-copy-dialog) {
+    gap: 8px;
+    padding: 11px 18px 14px;
+  }
+  dialog[open] > .layout-copy-dialog {
+    gap: 10px;
+  }
+  .copy-identity {
+    padding-bottom: 10px;
+    gap: 10px;
+  }
+  .copy-editor {
+    column-gap: 18px;
+    row-gap: 10px;
+  }
+  .copy-heading {
+    min-height: 27px;
+    margin-bottom: 5px;
+  }
+  .copy-heading .copy-revert {
+    padding: 3px;
+  }
+  .copy-pad {
+    grid-template-rows: repeat(3, 55px) 36px;
+    gap: 5px;
+  }
+  .copy-options {
+    grid-template-rows: repeat(4, 42px) 28px;
+    gap: 5px;
+  }
+  .copy-options button {
+    gap: 1px;
+    padding: 2px;
+    font-size: 12px;
+  }
+  .copy-pad button {
+    gap: 0;
+  }
+  .copy-pad button:last-child {
+    gap: 8px;
+  }
+  .copy-context {
+    padding: 7px 10px;
+  }
+  .copy-footer {
+    padding-top: 9px;
+  }
+  .copy-review {
+    height: 282px;
+  }
+}
+.copy-revert[aria-pressed='true'] {
+  background: var(--light);
+}
+.copy-pad[data-swapping='true'] button[aria-disabled='true']:not([aria-pressed='true']) {
+  opacity: 0.48;
+  cursor: default;
+}
+.copy-pad[data-swapping='true'] button[data-target='true'] {
+  background: #def3ec;
+  box-shadow: inset 0 0 0 2px #4baa93;
+  color: #075f4f;
+}
+.copy-swap {
+  display: flex;
+  flex-direction: column;
+}
+.copy-swap-preview {
+  flex: 1;
+  background: var(--mist);
+  padding: 14px 8px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  border-radius: 10px;
+  gap: 10px;
+}
+.copy-swap-preview > svg {
+  color: var(--green);
+  font-size: 29px;
+}
+.copy-swap-preview .row {
+  width: 95%;
+  display: grid;
+  grid-template-columns: 38px 1fr 19px 1fr;
+  gap: 7px;
+  font-size: 13px;
+  text-align: center;
+}
+.copy-swap-preview .row strong {
+  color: #086554;
+}
+.copy-swap-preview .row svg,
+.copy-swap-preview .row span {
+  color: #546e65;
+}
+@media (prefers-reduced-motion: reduce) {
+  .layout-copy-dialog button,
+  .copy-tools button {
+    transition: none;
+  }
+}
+.copy-preview-name {
+  min-height: 40px;
+  text-align: left;
+  padding: 6px 9px;
+  gap: 10px;
+  background: var(--mist);
+  color: #1f3934;
+}
+.copy-preview-name strong {
+  flex: 1;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.copy-preview-name small {
+  flex: none;
+  color: #516862;
+}
+.copy-preview-name svg {
+  font-size: 16px;
+  color: var(--green);
+}

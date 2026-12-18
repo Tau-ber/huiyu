@@ -1,0 +1,306 @@
+.su7-connection.row {
+  gap: 5px;
+  flex-wrap: wrap;
+}
+.su7-connection strong {
+  flex: 1 0 auto;
+}
+.su7-connection .input-check-open {
+  color: var(--green);
+  padding-inline: 8px;
+  font-size: 13px;
+}
+dialog.input-check[open] {
+  width: min(95vw, 734px);
+  max-height: 95vh;
+  padding: 20px 24px;
+  gap: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.check-head {
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.check-head h2 {
+  outline: none;
+}
+.check-head > span {
+  margin-right: auto;
+  font-size: 12px;
+  font-weight: 600;
+  background: #e9effa;
+  color: #435e8e;
+  padding: 3px 9px;
+  border-radius: 6px;
+}
+.check-head span[data-physical='true'] {
+  color: #196854;
+  background: #e5f4ed;
+}
+.check-head span[data-lost='true'] {
+  color: #8b481a;
+  background: #fff1d9;
+}
+.check-head button,
+.check-tools button,
+.check-repeat {
+  font-size: 13px;
+  gap: 5px;
+  color: var(--green);
+  padding: 6px 8px;
+}
+.check-head > button:last-child {
+  color: var(--soft);
+  padding-inline: 6px;
+}
+.check-mode.row {
+  background: var(--mist);
+  padding: 3px;
+  gap: 2px;
+  margin-right: 6px;
+  border-radius: 9px;
+}
+.check-mode button {
+  color: var(--soft);
+  padding: 4px 11px;
+  border-radius: 7px;
+}
+.check-mode button[aria-pressed='true'] {
+  background: white;
+  color: var(--green);
+  font-weight: 600;
+  box-shadow: 0 1px 4px #163d321a;
+}
+.check-head button svg,
+.check-tools svg {
+  font-size: 16px;
+}
+.check-body {
+  display: grid;
+  grid-template-columns: 1.13fr 1fr;
+  gap: 22px;
+}
+.check-board {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  grid-template-rows: repeat(3, 84px) 69px;
+  gap: 8px;
+}
+.check-board .check-spot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: #f3f6f5;
+  color: #243c36;
+  border: 1px solid #dde7e3;
+  border-radius: 12px;
+  gap: 1px;
+  padding: 3px;
+  box-shadow: 0 2px 0 #dfe7e4;
+  user-select: none;
+}
+.check-spot span,
+.check-spot small {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: #567069;
+}
+.check-spot small {
+  font-size: 11px;
+}
+.check-spot span svg {
+  font-size: 16px;
+}
+.check-spot small svg {
+  font-size: 12px;
+}
+.check-board .check-spot[data-next='true'] {
+  background: #fff;
+  border-color: var(--green);
+  box-shadow:
+    inset 0 0 0 1px var(--green),
+    0 2px 0 #abd8ce;
+}
+.check-board .check-spot[data-done='true'] {
+  background: #e2f5ee;
+  border-color: #b9dfd3;
+  box-shadow: 0 2px 0 #c1e6db;
+}
+.check-spot[data-done='true'] small {
+  color: #10654e;
+}
+.check-board .check-spot[data-mismatch='true'],
+.check-board .check-spot:not([data-phase='idle']) {
+  border-color: #bf822b;
+  background: #fff1d5;
+  box-shadow: inset 0 1px 3px #aa7e252b;
+}
+.check-spot:not([data-phase='idle']) small {
+  color: #955017;
+}
+.check-board button.check-spot:hover {
+  background: #d6eee7;
+}
+.check-board button.check-spot:active {
+  background: #bce5da;
+  box-shadow: none;
+}
+.check-spot:nth-child(n + 10) {
+  margin-top: 6px;
+  gap: 4px;
+}
+.check-spot:nth-child(n + 10) span {
+  font-weight: 600;
+  color: #223e37;
+  font-size: 13px;
+}
+.check-readout {
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+}
+.check-progress {
+  padding: 17px 19px;
+  background: linear-gradient(134deg, #133f39, #112e33);
+  color: #f7fffe;
+  border-radius: 15px;
+}
+.check-progress span {
+  color: #c5e5df;
+  font-size: 13px;
+}
+.check-progress p[data-warning='true'] {
+  color: #ffda9e;
+}
+.check-progress .check-later {
+  color: #b7f4da;
+  padding: 2px 8px;
+  font-size: 12px;
+  margin-left: auto;
+  background: #ffffff14;
+}
+.check-progress .check-later[aria-disabled='true'] {
+  color: #b3c9c3;
+  background: transparent;
+  cursor: default;
+  box-shadow: none;
+}
+.check-progress .check-later[aria-disabled='false']:hover {
+  color: #fff;
+  background: #ffffff22;
+}
+.check-progress progress {
+  display: block;
+  border: 0;
+  width: 100%;
+  height: 5px;
+  margin: 10px 0 17px;
+  border-radius: 4px;
+  overflow: hidden;
+  appearance: none;
+}
+.check-progress progress::-webkit-progress-bar {
+  background: #ffffff25;
+}
+.check-progress progress::-webkit-progress-value {
+  background: #81dfbf;
+}
+.check-progress h3 {
+  font-size: 19px;
+  margin-bottom: 5px;
+}
+.check-progress p {
+  font-size: 13px;
+  line-height: 1.45;
+  color: #c2dcd5;
+  min-height: 2.9em;
+}
+.check-latest,
+.check-stats {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 8px 5px;
+}
+.check-latest {
+  gap: 4px;
+}
+.check-latest svg {
+  color: var(--green);
+  margin-right: 3px;
+  font-size: 16px;
+}
+.check-latest strong {
+  font-size: 17px;
+}
+.check-stats {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  column-gap: 21px;
+  place-content: center;
+  row-gap: 5px;
+  font-size: 12px;
+}
+.check-stats span {
+  color: #516964;
+}
+.check-stats small {
+  grid-column: 1 / -1;
+}
+.check-tools {
+  border-top: 1px solid var(--line);
+  padding-top: 6px;
+}
+.check-tools button {
+  margin-left: -3px;
+}
+.check-foot {
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+}
+.check-foot strong,
+.check-foot small {
+  display: block;
+}
+.check-foot strong {
+  font-size: 13px;
+}
+.check-foot button {
+  flex: none;
+}
+@media (max-height: 652px) {
+  dialog.input-check[open] {
+    padding: 12px 18px;
+    gap: 11px;
+  }
+  .check-head {
+    padding-bottom: 8px;
+  }
+  .check-board {
+    grid-template-rows: repeat(3, 73px) 59px;
+    gap: 6px;
+  }
+  .check-spot:nth-child(n + 10) {
+    margin-top: 4px;
+    gap: 1px;
+  }
+  .check-progress {
+    padding: 12px 15px;
+  }
+  .check-progress progress {
+    margin: 7px 0 10px;
+  }
+  .check-progress h3 {
+    font-size: 17px;
+    margin-bottom: 3px;
+  }
+  .check-stats {
+    row-gap: 3px;
+  }
+  .check-foot {
+    padding-top: 11px;
+  }
+}

@@ -1,0 +1,133 @@
+.health-actions .open-quiet {
+  background: #f0f6f4;
+  color: #176956;
+}
+.open-quiet svg {
+  font-size: 17px;
+}
+dialog[aria-label='提醒与免打扰'] {
+  width: min(510px, 91vw);
+  max-height: 94vh;
+}
+.quiet-scopes {
+  display: grid;
+  grid-template-columns: 1.1fr 0.8fr 0.8fr 1.15fr;
+  gap: 3px;
+  background: var(--mist);
+  padding: 4px;
+  border-radius: 10px;
+}
+.quiet-scopes button {
+  padding: 6px 3px;
+  font-size: 13px;
+  gap: 5px;
+}
+.quiet-scopes svg {
+  color: #93612a;
+  font-size: 14px;
+}
+.quiet-scopes [aria-pressed='true'] {
+  background: white;
+  color: var(--green);
+  box-shadow: 0 1px 4px #13493c1a;
+}
+dialog[open] > .quiet-platforms {
+  flex: 0 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+.quiet-settings {
+  border-radius: 14px;
+  background: var(--mist);
+  padding: 12px 16px 15px;
+  color: #176956;
+}
+.quiet-settings > .row {
+  min-height: 32px;
+}
+.quiet-settings > .row strong {
+  font-variant-numeric: tabular-nums;
+}
+.quiet-settings > .row button {
+  font-size: 13px;
+  color: inherit;
+}
+.quiet-choices {
+  margin: 7px 0 10px;
+}
+.quiet-choices button {
+  flex: 1;
+  padding: 8px;
+  box-shadow: 0 1px 3px #2647371a;
+  background: white;
+}
+.quiet-settings small {
+  display: block;
+  line-height: 1.65;
+}
+.quiet-platforms > .row {
+  border-top: 1px solid var(--line);
+  justify-content: space-between;
+  padding: 10px 0;
+}
+.quiet-platforms > .row > strong {
+  flex: none;
+  font-size: 13px;
+}
+.quiet-platforms > .row:last-child {
+  padding-bottom: 0;
+}
+.quiet-platforms > small.row {
+  justify-content: center;
+  padding: 18px 0;
+}
+.quiet-platforms button {
+  padding: 6px 10px;
+  font-size: 13px;
+  background: #edf7f4;
+  color: #176956;
+}
+.quiet-platforms button.alert,
+.quiet-warning {
+  background: #fff4e3;
+  color: #8b491f;
+}
+.quiet-warning {
+  font-size: 13px;
+  padding: 10px 12px;
+  border-radius: 10px;
+}
+@media (max-height: 660px) {
+  .quiet-settings {
+    padding: 5px 12px 9px;
+  }
+  .quiet-choices {
+    margin: 4px 0 6px;
+  }
+  .quiet-choices button {
+    padding: 6px;
+  }
+  .quiet-settings small {
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  dialog[aria-label='提醒与免打扰'] {
+    padding: 12px 20px 18px;
+    gap: 9px;
+  }
+  .quiet-platforms > .row {
+    padding: 7px 0;
+  }
+}
+/* The summary is a body-level portal. Don't expose the inbox behind it when
+   the user opens just the reminder controls from the chat window. */
+dialog[aria-label='社交消息']:has(.open-quiet[aria-expanded='true']) {
+  opacity: 0;
+}
+dialog[aria-label='社交消息']:has(.open-quiet[aria-expanded='true'])::backdrop {
+  background: transparent;
+}
+.quiet-platforms strong small {
+  font-size: 11px;
+  padding-left: 8px;
+}
