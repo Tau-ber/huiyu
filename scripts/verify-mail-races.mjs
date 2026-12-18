@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict'
 import { offlineWindow } from './offline-window.mjs'
 import { boardFixture } from './input-fixture.mjs'
-import { mailFixture } from './mail-fixture.mjs'
+import { mailFixture, inboxReadGate } from './mail-fixture.mjs'
 
 await offlineWindow('mail-delays', async (ctx) => {
-  const { app, page, q, visible, click, ipc, close, draft, inspect } = ctx
+  const { page, q, visible, click, ipc, close, draft, inspect } = ctx
   const m = mailFixture(ctx)
   const b = await boardFixture(ctx)
   await m.device()
@@ -23,61 +23,7 @@ await offlineWindow('mail-delays', async (ctx) => {
   await ipc({ op: 'demo', platform: 'qq' })
   const initial = await m.add('议程等到周末再定。', 'qq', '小唐', true)
   await visible(q('.navfoot .social-unread').filter({ hasText: '3 待回复' }))
-  await app.evaluate(({ ipcMain }) => {
-    const channel = 'companion:social'
-    // Only in this disposable Electron process, with the project's pinned
-    // runtime. Restore the original handler before the test process exits.
-    const handler = ipcMain._invokeHandlers.get(channel)
-    if (typeof handler !== 'function') throw Error('找不到收件箱处理函数')
-    const gate = (globalThis.mailTest = {
-      next: null,
-      ops: [],
-      release: null,
-      finished: 0,
-      restore: () => ipcMain._invokeHandlers.set(channel, handler),
-    })
-    ipcMain._invokeHandlers.set(channel, async (event, c) => {
-      gate.ops.push(c.op)
-      const gated = c.op === 'read' && gate.next
-      if (gated) gate.next = null
-      const response = await handler(event, c)
-      if (!gated) return response
-      if (gated === 'error') return { ...response, error: '本机测试读取失败' }
-      if (gated === 'replace') {
-        response.inbox.letters[0].peer = '另一个群'
-        return response
-      }
-      await new Promise((done) => {
-        gate.release = done
-      })
-      gate.finished++
-      return response
-    })
-  })
-  const gate = async (next = 'pause') => {
-    const armed = await app.evaluate((_, next) => {
-      const g = globalThis.mailTest
-      if (g.release || g.next) return false
-      g.next = next
-      return true
-    }, next)
-    assert.ok(armed)
-  }
-  const ops = () => app.evaluate(() => [...globalThis.mailTest.ops])
-  const release = async () => {
-    const ok = await app.evaluate(() => {
-      const g = globalThis.mailTest
-      if (!g.release) return false
-      const done = g.release
-      g.release = null
-      done()
-      return true
-    })
-    assert.ok(ok)
-    await page.evaluate(
-      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
-    )
-  }
+  const { gate, ops, release, restore } = await inboxReadGate(ctx)
   const wait = async () => {
     await gate()
     await b.press(0)
@@ -199,14 +145,7 @@ await offlineWindow('mail-delays', async (ctx) => {
     (await ops()).filter((op) => !['read', 'cancel'].includes(op)),
     ['example', 'discard', 'reply', 'confirm'],
   )
-  assert.equal(
-    await app.evaluate(() => {
-      const g = globalThis.mailTest
-      g.restore()
-      return g.finished
-    }),
-    6,
-  )
+  assert.equal(await restore(), 6)
   console.log(
     '通过 · 核对时休眠到期拒绝旧选择，模拟设备拔出后键盘可继续选信，没有额外拟稿、回复、标记或设备写入',
   )

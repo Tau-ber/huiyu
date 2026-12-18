@@ -1,6 +1,6 @@
 import type { Mode } from './api'
 import { phraseMatch, samples } from './phrase-book'
-import type { Phrase } from './phrases'
+import type { Phrase, PhraseScope } from './phrases'
 import type { ResumeBook, ResumeEntry, SavedTurn } from './resume'
 
 export type DialChoice = {
@@ -10,10 +10,13 @@ export type DialChoice = {
   turn?: ResumeEntry | SavedTurn
 }
 
-export function chatChoices(saved: Phrase[], mode: Mode): DialChoice[] {
+export function phraseChoices(saved: Phrase[], mode: Mode, scope: PhraseScope): DialChoice[] {
   return [
     ...saved.map(({ title, text, pinned }) => ({ title, text, label: pinned ? '置顶' : '我的' })),
-    ...samples('chat', mode).map((item) => ({ ...item, label: mode + '示例' })),
+    ...samples(scope, mode).map((item) => ({
+      ...item,
+      label: scope === 'reply' ? '内置回复' : mode + '示例',
+    })),
   ]
 }
 

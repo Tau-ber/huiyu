@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { chatChoices, filterChoices, resumeChoices } from '../src/shared/dial-list'
+import { phraseChoices, filterChoices, resumeChoices } from '../src/shared/dial-list'
 import type { ResumeEntry, SavedTurn } from '../src/shared/resume'
 
 const turn: ResumeEntry = {
@@ -13,6 +13,18 @@ const turn: ResumeEntry = {
   title: '周末计划',
 }
 const saved: SavedTurn = { ...turn, revision: 'v', note: '证件 A３', position: 1 }
+
+test('旋钮回复保留个人排序与分行，桌面模式不影响社交回复，搜索不含桌面短语', () => {
+  const entry = { id: 'p', revision: '2', title: '周末', text: '公园见\nＡ组', pinned: true }
+  const rows = phraseChoices([entry], '陪伴', 'reply')
+  assert.deepEqual(rows, phraseChoices([entry], '编程', 'reply'))
+  assert.deepEqual(rows[0], { title: entry.title, text: entry.text, label: '置顶' })
+  assert.equal(rows[1].title, '稍后回复')
+  assert.equal(rows.length, 6)
+  assert.ok(rows.slice(1).every((r) => r.label === '内置回复'))
+  assert.deepEqual(filterChoices(rows, '周末  a组'), [rows[0]])
+  for (const q of ['帮我理一理', '检查边界']) assert.deepEqual(filterChoices(rows, q), [])
+})
 
 test('旋钮续聊只按原提问去重，保留便签版本、同名会话和同会话不同轮次', () => {
   const recent = [turn, { ...turn, room: 'r2', line: 'q2' }, { ...turn, line: 'q3' }]
@@ -43,7 +55,7 @@ test('旋钮常用语沿用个人顺序与正文格式，只追加当前模式�
     { id: 'p2', revision: '2', title: '假期', text: '行程', pinned: false },
   ]
   for (const mode of ['陪伴', '编程'] as const) {
-    const rows = chatChoices(entries, mode)
+    const rows = phraseChoices(entries, mode, 'chat')
     assert.equal(rows.length, 6)
     assert.deepEqual(
       rows.slice(0, 2).map((row) => row.label),

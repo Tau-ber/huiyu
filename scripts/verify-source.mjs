@@ -49,20 +49,46 @@ function collect(key) {
 for (const key of [...files, ...directories]) {
   if (key !== 'public' || readdirSync(root).includes(key)) collect(key)
 }
+// Check section links against the plain ATX headings used in these guides.
+// A repeated title gets the next available suffix, just like GitHub's anchors.
+const headings = new Map()
+for (const [key, text] of docs) {
+  const ids = new Set()
+  for (const [, title] of text
+    .replace(/^```[^\n]*\n[\s\S]*?^```[ \t]*$/gm, '')
+    .matchAll(/^#{1,6}[ \t]+(.+)$/gm)) {
+    const base = title
+      .trim()
+      .toLowerCase()
+      .replace(/[^\p{L}\p{N}\p{M}_ -]/gu, '')
+      .replaceAll(' ', '-')
+    let id = base
+    for (let n = 1; ids.has(id); n++) id = base + '-' + n
+    ids.add(id)
+  }
+  headings.set(key, ids)
+}
 let links = 0
+let sections = 0
 for (const [key, text] of docs) {
   for (const [, href] of text.matchAll(/\]\(([^)\n]+)\)/g)) {
-    if (/^(?:https?:\/\/|#)/.test(href)) continue
+    if (/^https?:\/\//.test(href)) continue
     const target = decodeURIComponent(href.split(/[?#]/)[0])
-    const file = posix.normalize(posix.join(posix.dirname(key), target))
+    const file = target ? posix.normalize(posix.join(posix.dirname(key), target)) : key
     if (
       target.startsWith('/') ||
       !(
         entries.has(file) ||
         (file.endsWith('/') && [...entries.keys()].some((path) => path.startsWith(file)))
       )
-    )
+    ) {
       invalid.push('本地链接不存在 ' + key + ' → ' + target.slice(0, 110))
+    } else if (file.endsWith('.md') && href.includes('#')) {
+      const fragment = decodeURIComponent(href.slice(href.indexOf('#') + 1))
+      if (!headings.get(file)?.has(fragment))
+        invalid.push('文档章节不存在 ' + key + ' → ' + href.slice(0, 110))
+      sections++
+    }
     links++
   }
 }
@@ -87,5 +113,7 @@ if (invalid.length) {
     docs.length,
     '本地链接',
     links,
+    '其中章节',
+    sections,
     staged ? 'Git 暂存一致' : '检查通过',
   )

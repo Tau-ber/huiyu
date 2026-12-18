@@ -14,6 +14,24 @@ dialog[open] > .dial-picker {
   color: var(--soft);
   max-width: 44%;
 }
+.dial-recipient {
+  flex: none;
+  font-size: 13px;
+  color: var(--soft);
+}
+.dial-recipient small {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+}
+.reply-picker .dial-detail {
+  line-height: 1.7;
+  user-select: text;
+}
+.reply-picker mark {
+  background: #cfece4;
+  color: #104f44;
+  border-radius: 3px;
+}
 .dial-filter {
   color: var(--soft);
   flex: none;

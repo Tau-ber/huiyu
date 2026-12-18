@@ -1,5 +1,14 @@
 # 洄语 Huiyu 开发状态
 
+## v0.26.0
+
+新功能与[选信](docs/MAIL-DIAL.md)连用。打开待回复来信，点「[旋钮选回复](docs/REPLY-DIAL.md)」。先预览整份草稿和将替换的文字，按下后仅插入。正常发送仍要独立核对和确认。
+
+- [可选方案](docs/reply-layout.example.json)把 K08 设为选信、K09 设为常用语。默认键位和设备开关未变。试按使用固定示例，关闭即清空。
+- [原信核对](src/renderer/ReplyDial.tsx)与[选信规则](src/shared/mail-dial.ts)共用来信身份判定。原信到期、移除、更换对象或变为待核实时停止插入。草稿重新打开后默认从末尾续写。
+- [窗口与延迟测试](docs/BUILD.md#v026-旋钮选回复)覆盖普通键盘、虚拟旋钮、两种合成设备、慢读取、重试、重复确认、满库、缩放及与桌面模型同时使用。旧版回读可用 `--from-v25`。
+- [本版验收](docs/VALIDATION.md)已通过 425 项逻辑测试、191 组成品交互检查和 25 个旧版本的往返升级。重新从独立源码构建后，两端成品目录与发布包一致。Windows 运行、真实机器人收发和实体键盘仍待联调。
+
 ## v0.25.0
 
 洄语是原 SU7 Companion 的延续。使用 [README](README.md) 从源码启动。日常使用见[完整手册](docs/GUIDE.md)，代码结构、键位和存储约定见[开发文档](docs/DEVELOPMENT.md)。
@@ -11,7 +20,7 @@
 
 ## 继续开发
 
-1. 在客户端根目录运行 `npm ci`，然后运行 `npm run check`、`npm test` 和 `npm run smoke`。交互在独立的隐藏窗口执行，见[后台验证](docs/BACKGROUND.md)。个别专项还需要按[构建说明](docs/BUILD.md)提供旧版应用、本机模型或工程归档。
+1. 在客户端根目录运行 `npm ci`，然后运行 `npm run verify:readme` 快速体验。完整检查用 `npm run check`、`npm test` 和 `npm run smoke`。交互在独立的隐藏窗口执行，见[后台验证](docs/BACKGROUND.md)。个别专项还需要按[构建说明](docs/BUILD.md)提供旧版应用、本机模型或工程归档。
 2. 通过 `npm run verify:source` 检查文档和源码范围。在独立 Git 仓库中备好提交后可执行 `npm run verify:source -- --staged`，逐项比较暂存内容。测试与已知限制见[验收记录](docs/VALIDATION.md)。
 3. 有样机时，先保持映射关闭完成[输入检查](docs/INPUT-CHECK.md)，再用本地模拟连接检查按住、逐格旋转、拔插与休眠。真实平台联调使用专用机器人和明确的测试会话。Windows 还需核对中文输入法、凭据存储、文件框和 USB 授权。
 

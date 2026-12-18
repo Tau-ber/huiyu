@@ -12,16 +12,17 @@ import { createPortal } from 'react-dom'
 import { Textbox } from '@phosphor-icons/react'
 import { insertText, type DraftRange } from '../shared/phrase-book'
 import type { PhraseScope } from '../shared/phrases'
+import { socialLimit } from '../shared/social'
 import { useApp } from './ui'
 
 const PhraseList = lazy(() => import('./PhraseList'))
-export type ChatDraft = {
+export type DialDraft = {
   read: () => DraftRange | undefined
   insert: (before: DraftRange, text: string) => string | undefined
   focus: () => void
 }
 type Props = {
-  dialDraft?: RefObject<ChatDraft | null>
+  dialDraft?: RefObject<DialDraft | null>
   scope: PhraseScope
   target: string
   input: RefObject<HTMLTextAreaElement | null>
@@ -40,7 +41,7 @@ function Trigger({ scope, input, value, write, disabled, dialDraft }: Props) {
   const undo = useRef<{ before: DraftRange; after: string } | undefined>(undefined)
   function read() {
     const el = input.current
-    if (el && !disabled && el.value === value)
+    if (el && !disabled && !el.disabled && !range && el.value === value)
       return { value, start: el.selectionStart, end: el.selectionEnd }
   }
   function show() {
@@ -50,9 +51,8 @@ function Trigger({ scope, input, value, write, disabled, dialDraft }: Props) {
     read,
     focus: () => input.current?.focus({ preventScroll: true }),
     insert(before, text) {
-      if (scope !== 'chat' || range || read()?.value !== before.value)
-        return '草稿已变化，请重新打开常用语。'
-      const next = insertText(before, text, 100000)
+      if (read()?.value !== before.value) return '草稿已变化，请重新打开常用语。'
+      const next = insertText(before, text, scope === 'reply' ? socialLimit : 100000)
       if (next.error !== undefined) return next.error
       undo.current = { before, after: next.value }
       put(next, true)

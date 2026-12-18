@@ -12,10 +12,11 @@ export const allMail: MailFilter = { platform: 'all', tag: 'all', query: '' }
 
 // Deliberately exclude attempted replies, draft bodies, connection data and
 // history. A dial selection can only describe a letter already in the inbox.
-export type MailItem = Pick<
+type MailIdentity = Pick<
   Letter,
   'id' | 'platform' | 'demo' | 'author' | 'peer' | 'thread' | 'group' | 'text' | 'at' | 'expiresAt'
-> & { unknown: boolean; draft: boolean; soon: boolean }
+>
+export type MailItem = MailIdentity & { unknown: boolean; draft: boolean; soon: boolean }
 
 function normalize(s: string) {
   return s.normalize('NFKC').toLowerCase().trim()
@@ -73,7 +74,7 @@ export function mailChoices(items: MailItem[], filter: MailFilter) {
 
 // Stable under reordering, new mail, newly urgent status and edits to drafts.
 // A removed, replaced, expired or reclassified letter requires a new choice.
-export function sameMail(a: MailItem, b: MailItem) {
+function sameIdentity(a: MailIdentity, b: MailIdentity) {
   return (
     a.id === b.id &&
     a.platform === b.platform &&
@@ -84,9 +85,38 @@ export function sameMail(a: MailItem, b: MailItem) {
     a.thread === b.thread &&
     a.group === b.group &&
     a.text === b.text &&
-    a.expiresAt === b.expiresAt &&
-    a.unknown === b.unknown
+    a.expiresAt === b.expiresAt
   )
+}
+
+export function sameMail(a: MailItem, b: MailItem) {
+  return a.unknown === b.unknown && sameIdentity(a, b)
+}
+
+// A dial reply belongs to one letter, even when new mail reorders the list.
+// Re-evaluate both timestamps on confirmation, including after a laptop wakes.
+export function sameReply(original: Letter, current: Letter | undefined, now: number) {
+  return (
+    !!current &&
+    !original.working &&
+    !current.working &&
+    pending(original, now) &&
+    pending(current, now) &&
+    sameIdentity(original, current)
+  )
+}
+
+export function replyRecipient(m: Letter) {
+  return [
+    botName[m.platform],
+    m.demo && '本地模拟',
+    m.group ? '群聊 ' + m.peer : '私聊',
+    m.author,
+    !m.group && m.peer !== m.author && m.peer,
+    m.thread && '话题 ' + m.thread,
+  ]
+    .filter(Boolean)
+    .join(' · ')
 }
 
 export function stepMail(rows: MailItem[], last: MailItem | null, delta: -1 | 1) {

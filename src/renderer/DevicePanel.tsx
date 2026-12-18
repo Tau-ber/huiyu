@@ -161,7 +161,7 @@ export function DevicePanel({
         )}
       </div>
       <small className="su7-map-guide">
-        可绑定「续聊清单」「聊天常用语」或「旋钮选信」。转动预选，按下只会定位、插入草稿或打开来信。
+        可绑定「续聊清单」「聊天常用语」或「旋钮选信」。光标在来信回复框时，常用语键可选回复，按下只插入草稿。
       </small>
       <details>
         <summary>自定义九键映射</summary>

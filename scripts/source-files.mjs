@@ -25,6 +25,9 @@ export function sourceFile(key) {
   if (files.includes(key)) return true
   if (key.split('/').some((part) => !part || part.startsWith('.'))) return false
   return (
-    key === 'docs/key-layouts.example.json' || key === 'docs/mail-layout.example.json' || allowed.test(key)
+    key === 'docs/key-layouts.example.json' ||
+    key === 'docs/mail-layout.example.json' ||
+    key === 'docs/reply-layout.example.json' ||
+    allowed.test(key)
   )
 }

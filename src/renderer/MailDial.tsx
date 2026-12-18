@@ -31,7 +31,7 @@ import {
 } from '../shared/mail-dial'
 import { botName, platforms, type Platform, type Letter } from '../shared/social'
 import { remaining } from '../shared/inbox'
-import { Dial } from './Dial'
+import { Dial, keepDialSelectionVisible } from './Dial'
 import { useApp } from './ui'
 import './mail-dial.css'
 
@@ -138,15 +138,7 @@ export function MailDial({
   }, [rows, index, selection, initial, scope])
   useLayoutEffect(() => {
     const area = list.current
-    const selected = area?.children[index]
-    if (!area || !selected) return
-    // Resizing a large window can put the selected row just below the
-    // viewport without changing its index. Keep both views in sync.
-    const follow = () => selected.scrollIntoView({ block: 'nearest' })
-    const observer = new ResizeObserver(follow)
-    observer.observe(area)
-    follow()
-    return () => observer.disconnect()
+    return keepDialSelectionVisible(area, area?.children[index])
   }, [index, active?.id])
   useLayoutEffect(() => {
     const preview = modal.current?.querySelector('.mail-dial-text')

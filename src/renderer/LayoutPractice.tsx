@@ -89,7 +89,7 @@ function LayoutPractice({
               : '等待试按'
   const run = (event: TrialInput) => update((previous) => practice(previous, layout, event))
   function back() {
-    if (state.menu || candidate) run({ type: 'escape' })
+    if (state.menu || candidate || mail) run({ type: 'escape' })
     else close()
   }
   function keys(e: KeyboardEvent<HTMLDialogElement>) {
@@ -248,7 +248,9 @@ function LayoutPractice({
             </div>
             {menu ? (
               <div className="practice-menu">
-                <small>{labels[menu.kind]}</small>
+                <small>
+                  {menu.kind === 'phrases' && mail ? mail.from + ' · 选回复' : labels[menu.kind]}
+                </small>
                 {items.map((text, i) => (
                   <div key={text} data-choice={i === menu.index}>
                     {text}
@@ -263,8 +265,10 @@ function LayoutPractice({
               </div>
             ) : mail ? (
               <div className="practice-card">
-                <small>{mail.from} · 示例来信</small>
-                <strong>{mail.text}</strong>
+                <small>
+                  {mail.from} · {mail.draft ? '示例回复草稿' : '示例来信'}
+                </small>
+                <strong>{mail.draft || mail.text}</strong>
               </div>
             ) : state.focus === 'memory' ? (
               <div className="practice-card">

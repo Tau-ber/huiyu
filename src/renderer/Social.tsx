@@ -37,7 +37,8 @@ import { Modal, Seal, useApp } from './ui'
 import './social.css'
 import { Health, Replacement } from './Health'
 import { Quiet } from './Quiet'
-import { PhraseButton } from './Phrases'
+import { PhraseButton, type DialDraft } from './Phrases'
+import { ReplyDial, type ReplyControls, type ReplyInput } from './ReplyDial'
 import type { Destination } from '../shared/reminder'
 import { defaults, expired, nextPending, resultList, type Filters } from '../shared/inbox'
 import { InboxList, ThreadActions, Deadline, useNow } from './Inbox'
@@ -81,6 +82,7 @@ export default function Mailbox({
   }, [version])
   const [dial, setDial] = useState<'direct' | 'nested' | undefined>(direct ? 'direct' : undefined)
   const dialInput = useRef<(action: Action) => void>(null)
+  const replyInput = useRef<ReplyInput>(null)
   const [retry, refresh] = useState(0)
   const composing = useRef(false)
   const [focusRequest, focusReply] = useState<{ id: string }>()
@@ -236,7 +238,10 @@ export default function Mailbox({
     const dialogs = document.querySelectorAll('dialog[open]')
     if (dial) {
       if (dialogs.length === (dial === 'nested' ? 2 : 1)) dialInput.current?.(action)
-    } else if (
+      return
+    }
+    if (replyInput.current?.(action)) return
+    if (
       action === 'inbox' &&
       enabled &&
       dialogs.length === 1 &&
@@ -244,13 +249,17 @@ export default function Mailbox({
     )
       setDial('nested')
   })
-  async function verify(item: MailItem, scope: MailFilter) {
+  async function readInbox() {
     // Confirmation is a read, never a draft, acknowledgement or send.
     const result = await window.companion.social({ op: 'read' })
     if (result.error) throw Error()
     apply(result.inbox)
     const latest = newest.current!
     if (latest.version < notified.current) throw new Error()
+    return latest
+  }
+  async function verify(item: MailItem, scope: MailFilter) {
+    const latest = await readInbox()
     const candidates = mailChoices(mailItems(latest.letters, drafts, Date.now()), scope)
     if (!candidates.rows.some((m) => sameMail(item, m))) return
     return latest.letters.find((m) => m.id === item.id)
@@ -415,6 +424,9 @@ export default function Mailbox({
             {message ? (
               <ReadLetter
                 key={message.id}
+                device={device}
+                replyControl={replyInput}
+                readInbox={readInbox}
                 focusRequest={focusRequest}
                 focused={() => focusReply(undefined)}
                 m={message}
@@ -787,6 +799,9 @@ function Connect({
 }
 
 function ReadLetter({
+  device,
+  replyControl,
+  readInbox,
   focusRequest,
   focused,
   m,
@@ -798,7 +813,7 @@ function ReadLetter({
   leave,
   draft,
   setDraft,
-}: {
+}: ReplyControls & {
   m: Letter
   now: number
   focusRequest?: { id: string }
@@ -818,11 +833,19 @@ function ReadLetter({
   const [history, lookBack] = useState(false)
   const [local, offline] = useState(true)
   const [simulateUnknown, simulate] = useState(false)
+  const editor = useRef<DialDraft>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const content = useRef<HTMLDivElement>(null)
   const [remove, ask] = useState(false)
   const [busy, wait] = useState(false)
   const enabled = m.state === 'pending' && !expired(m, now)
+  useLayoutEffect(() => {
+    // Chromium starts an existing textarea at offset zero after a letter
+    // remount. Continue at the end until the user chooses a different range.
+    const field = input.current
+    if (field && document.activeElement !== field)
+      field.setSelectionRange(field.value.length, field.value.length)
+  }, [m.id, enabled])
   useEffect(() => {
     if (!focusRequest || focusRequest.id !== m.id) return
     // Let the modal mount or restore the parent after closing its child.
@@ -916,11 +939,21 @@ function ReadLetter({
               )}
               <PhraseButton
                 scope="reply"
+                dialDraft={editor}
                 target={m.id}
                 input={input}
                 value={draft}
                 write={setDraft}
                 disabled={busy || !!m.working}
+              />
+              <ReplyDial
+                device={device}
+                replyControl={replyControl}
+                readInbox={readInbox}
+                editor={editor}
+                input={input}
+                letter={m}
+                disabled={busy || !!m.working || !!review || remove}
               />
               {m.working ? (
                 <button className="outline danger" onClick={cancel}>

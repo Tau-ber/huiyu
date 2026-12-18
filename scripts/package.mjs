@@ -57,7 +57,8 @@ async function build(dir, platform, arch) {
     const app = join(folder, productName + '.app')
     run('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', '--timestamp=none', app])
     run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app])
-    run('/usr/bin/ditto', ['-c', '-k', '--keepParent', app, archive])
+    // Package the signed bundle without the build Mac's AppleDouble sidecars.
+    run('/usr/bin/ditto', ['-c', '-k', '--norsrc', '--keepParent', app, archive])
   } else {
     await access(join(folder, productName + '.exe'))
     if (process.platform === 'win32') {

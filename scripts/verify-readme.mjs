@@ -1,0 +1,83 @@
+// Follow both public quick starts, in order, without seeding the database,
+// attaching a keyboard, selecting a model service or connecting an account.
+import assert from 'node:assert/strict'
+import { offlineWindow } from './offline-window.mjs'
+import { mailFixture } from './mail-fixture.mjs'
+
+await offlineWindow('readme', async (ctx) => {
+  const { q, visible, click, openDemo, draft, inspect } = ctx
+  const titled = (name) => ctx.page.getByTitle(name, { exact: true })
+  async function ask() {
+    const composer = q('.composer textarea')
+    await composer.fill('你记得我叫什么吗？')
+    await composer.press('Enter')
+    await visible(q('.theirs[data-status="done"] .body'))
+    return q('.theirs .body').innerText()
+  }
+  const memory = () => q('.bond .memory').filter({ hasText: 'Marlow' })
+  const panel = async (tab) => {
+    await titled('长期记忆').click()
+    await visible(q('.bond'))
+    await q('.bond').getByRole('button', { name: tab, exact: true }).click()
+  }
+  assert.equal(await q('.who').innerText(), '白龙星遥')
+  assert.equal(await q('.model').innerText(), '本地模拟')
+  await click('试用示例')
+  await visible(q('.theirs[data-status="done"] .body'))
+  await panel('待确认')
+  const suggestion = q('.bond-candidate').filter({ hasText: 'Marlow' })
+  await suggestion.getByText('确认保存', { exact: true }).click()
+  await visible(memory())
+  await ctx.restart()
+  await titled('新建会话').click()
+  await visible(q('.welcome'))
+  assert.match(await ask(), /Marlow/)
+  await q('.person').filter({ hasText: '澄海' }).click()
+  await visible(q('.welcome'))
+  const second = await ask()
+  assert.doesNotMatch(second, /Marlow/)
+  assert.match(second, /没有带入你的称呼/)
+  await q('.person').filter({ hasText: '白龙星遥' }).click()
+  await visible(q('.who').getByText('白龙星遥'))
+  await panel('下次请求')
+  await visible(q('.bond-options').getByText('带入 1 条长期记忆'))
+  await q('.bond').getByRole('button', { name: '记忆', exact: true }).click()
+  await memory().getByRole('checkbox', { name: '启用此记忆', checked: true }).click()
+  await visible(memory().getByText('已停用', { exact: true }))
+  await click('下次请求')
+  await visible(q('.bond-options').getByText('带入 0 条长期记忆'))
+  await titled('关闭面板').click()
+  console.log('通过 · README 首次示例、待确认、重启、新会话、跨角色询问、下次请求和暂停记忆')
+
+  const mail = mailFixture(ctx)
+  await click('社交消息')
+  for (const platform of ['QQ 机器人', '微信 ClawBot', 'Telegram Bot']) await openDemo(platform)
+  const letters = (await inspect()).letters
+  assert.equal(letters.length, 3)
+  assert(letters.every((m) => m.demo && m.state === 'pending'))
+  await mail.enter()
+  await mail.field.fill('日语')
+  await mail.choice('我想学日语')
+  await mail.field.press('Enter')
+  await mail.replyFocus()
+  await mail.opened('我想学日语')
+  const start = '小禾，先等等'
+  await draft().fill(start)
+  await draft().evaluate((el) => el.setSelectionRange(3, 6))
+  await click('旋钮选回复')
+  const picker = q('dialog[aria-label="旋钮选回复"][open]')
+  const search = picker.getByRole('combobox')
+  await search.fill('稍后回复')
+  await visible(picker.locator('mark'))
+  assert.equal(await picker.locator('mark').innerText(), '收到，我晚点仔细看完再回复你。')
+  await search.press('Enter')
+  await mail.replyFocus()
+  assert.equal(await draft().inputValue(), '小禾，收到，我晚点仔细看完再回复你。')
+  await draft().press('ControlOrMeta+z')
+  assert.equal(await draft().inputValue(), start)
+  assert.deepEqual(await draft().evaluate((el) => [el.selectionStart, el.selectionEnd]), [3, 6])
+  assert.deepEqual((await inspect()).letters, letters)
+  assert.equal(await q('dialog[aria-label="确认回复对象和内容"]').count(), 0)
+  await ctx.close()
+  console.log('通过 · README 三平台模拟、按日语选信、搜索回复、替换与撤销，未投递消息或连接网络')
+})

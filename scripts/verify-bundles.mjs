@@ -189,7 +189,12 @@ async function checkZip(zip, folder, asarEntry, path) {
     .trimEnd()
     .split(/\r?\n/)
     .map(unix)
-  const entries = listing.filter((n) => !n.endsWith('/') && !posix.basename(n).startsWith('._'))
+  const legacy = snapshot && /^0\.(?:\d|1\d|2[0-5])\./.test(version)
+  const entries = listing.filter((n) => !n.endsWith('/') && !(legacy && posix.basename(n).startsWith('._')))
+  assert.ok(
+    listing.every((n) => !n.startsWith('/') && !n.split('/').includes('..') && !n.includes(':')),
+    'ZIP 路径必须位于应用目录内',
+  )
   const expected = files(folder).map((n) => posix.basename(unix(folder)) + '/' + n)
   assert.deepEqual(entries.sort(), expected.sort(), 'ZIP 文件清单与打包目录不一致')
   assert.ok(

@@ -1,0 +1,21 @@
+{
+  "format": "su7-companion/key-layouts",
+  "version": 2,
+  "layouts": [
+    {
+      "name": "选信和回复",
+      "mapping": [
+        "continue",
+        "stop",
+        "new",
+        "prev",
+        "confirm",
+        "next",
+        "mode",
+        "inbox",
+        "phrases"
+      ],
+      "dial": "person"
+    }
+  ]
+}

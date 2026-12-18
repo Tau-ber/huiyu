@@ -2,60 +2,15 @@
 // are built-in simulations. No timers or messages in the user's profile.
 import assert from 'node:assert/strict'
 import { offlineWindow } from './offline-window.mjs'
-import { mailFixture } from './mail-fixture.mjs'
+import { mailFixture, mailControlFit, mailSizes as sizes } from './mail-fixture.mjs'
 
-const sizes = [
-  [720, 550],
-  [720, 600],
-  [720, 640],
-  [720, 675],
-  [720, 691],
-  [720, 692],
-  [720, 693],
-  [720, 800],
-  [760, 560],
-  [800, 600],
-  [829, 650],
-  [830, 690],
-  [831, 650],
-  [900, 710],
-  [1024, 768],
-  [1440, 900],
-]
 let frames = 0,
   hits = 0
 async function inspect(ctx, m, label, image, header = false) {
   for (const [w, h] of sizes) {
     await ctx.size(w, h)
     const scope = header ? m.reader.locator(':scope > .row.spread').first() : m.root
-    const result = await scope.evaluate(async (host) => {
-      await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
-      const problems = []
-      let hits = 0
-      const outer = host.getBoundingClientRect()
-      if (outer.x < 0 || outer.y < 0 || outer.right > innerWidth + 1 || outer.bottom > innerHeight + 1)
-        problems.push('窗口越界')
-      for (const e of [host, ...host.querySelectorAll('*')]) {
-        if (!(e instanceof HTMLElement) || !e.clientWidth || e.matches('option,.clip,input')) continue
-        const scrollable = e.matches('.mail-dial-list,.mail-dial-text')
-        if (e.scrollWidth > e.clientWidth + 2 || (!scrollable && e.scrollHeight > e.clientHeight + 2))
-          problems.push([
-            e.className || e.tagName,
-            e.scrollWidth,
-            e.clientWidth,
-            e.scrollHeight,
-            e.clientHeight,
-          ])
-      }
-      for (const e of host.querySelectorAll('button:enabled,select:enabled,input:enabled')) {
-        if (e.matches('[role=option]:not([aria-selected=true])')) continue
-        const r = e.getBoundingClientRect()
-        if (!e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)))
-          problems.push(['遮挡', e.textContent.slice(0, 20)])
-        else hits++
-      }
-      return { problems, hits }
-    })
+    const result = await mailControlFit(scope)
     if (result.problems.length) await m.snap('resize-problem')
     assert.deepEqual(result.problems, [], label + ' ' + w + '×' + h + ' ' + JSON.stringify(result.problems))
     frames++

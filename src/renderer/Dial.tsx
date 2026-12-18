@@ -3,6 +3,17 @@ import { ArrowClockwise, ArrowCounterClockwise } from '@phosphor-icons/react'
 import type { Device, Control } from '../device'
 import { useApp } from './ui'
 
+// Resizing a window or a multiline preview can move a selected option
+// outside the viewport without changing the list index.
+export function keepDialSelectionVisible(viewport?: Element | null, target?: Element | null) {
+  if (!viewport || !target) return
+  const follow = () => target.scrollIntoView({ block: 'nearest' })
+  const observer = new ResizeObserver(follow)
+  observer.observe(viewport)
+  follow()
+  return () => observer.disconnect()
+}
+
 export function Dial({
   device,
   pulse,

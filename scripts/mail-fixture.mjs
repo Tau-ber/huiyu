@@ -97,3 +97,121 @@ export function mailFixture(ctx) {
     replyFocus,
   }
 }
+
+export const mailSizes = [
+  [720, 550],
+  [720, 600],
+  [720, 640],
+  [720, 675],
+  [720, 691],
+  [720, 692],
+  [720, 693],
+  [720, 800],
+  [760, 560],
+  [800, 600],
+  [829, 650],
+  [830, 690],
+  [831, 650],
+  [900, 710],
+  [1024, 768],
+  [1440, 900],
+]
+
+// Pause only an already-read test response. Keep the real sender checks
+// and handler in place in the temporary test host.
+export async function inboxReadGate({ app, page }) {
+  await app.evaluate(({ ipcMain }) => {
+    const channel = 'companion:social'
+    // Only in this disposable Electron process, with the project's pinned
+    // runtime. Restore the original handler before the test process exits.
+    const handler = ipcMain._invokeHandlers.get(channel)
+    if (typeof handler !== 'function') throw Error('找不到收件箱处理函数')
+    const gate = (globalThis.mailTest = {
+      next: null,
+      ops: [],
+      release: null,
+      finished: 0,
+      restore: () => ipcMain._invokeHandlers.set(channel, handler),
+    })
+    ipcMain._invokeHandlers.set(channel, async (event, c) => {
+      gate.ops.push(c.op)
+      const gated = c.op === 'read' && gate.next
+      if (gated) gate.next = null
+      const response = await handler(event, c)
+      if (!gated) return response
+      if (gated === 'error') return { ...response, error: '本机测试读取失败' }
+      if (gated === 'replace') {
+        response.inbox.letters[0].peer = '另一个群'
+        return response
+      }
+      await new Promise((done) => {
+        gate.release = done
+      })
+      gate.finished++
+      return response
+    })
+  })
+  const gate = async (next = 'pause') => {
+    const armed = await app.evaluate((_, next) => {
+      const g = globalThis.mailTest
+      if (g.release || g.next) return false
+      g.next = next
+      return true
+    }, next)
+    assert.ok(armed)
+  }
+  const ops = () => app.evaluate(() => [...globalThis.mailTest.ops])
+  const release = async () => {
+    const ok = await app.evaluate(() => {
+      const g = globalThis.mailTest
+      if (!g.release) return false
+      const done = g.release
+      g.release = null
+      done()
+      return true
+    })
+    assert.ok(ok)
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    )
+  }
+
+  const restore = () =>
+    app.evaluate(() => {
+      const g = globalThis.mailTest
+      g.restore()
+      return g.finished
+    })
+  return { gate, ops, release, restore }
+}
+
+export function mailControlFit(scope) {
+  return scope.evaluate(async (host) => {
+    await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)))
+    const problems = []
+    let hits = 0
+    const outer = host.getBoundingClientRect()
+    if (outer.x < 0 || outer.y < 0 || outer.right > innerWidth + 1 || outer.bottom > innerHeight + 1)
+      problems.push('窗口越界')
+    for (const e of [host, ...host.querySelectorAll('*')]) {
+      if (!(e instanceof HTMLElement) || !e.clientWidth || e.matches('option,.clip,input')) continue
+      const scrollable = e.matches('.mail-dial-list,.mail-dial-text,.dial-results,.dial-detail')
+      if (e.scrollWidth > e.clientWidth + 2 || (!scrollable && e.scrollHeight > e.clientHeight + 2))
+        problems.push([
+          e.className || e.tagName,
+          e.scrollWidth,
+          e.clientWidth,
+          e.scrollHeight,
+          e.clientHeight,
+        ])
+    }
+    for (const e of host.querySelectorAll('button:enabled,select:enabled,input:enabled')) {
+      if (e.matches('[role=option]:not([aria-selected=true])')) continue
+      const r = e.getBoundingClientRect()
+      if (!e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)))
+        problems.push(['遮挡', e.textContent.slice(0, 20)])
+      else hits++
+    }
+    return { problems, hits }
+  })
+}

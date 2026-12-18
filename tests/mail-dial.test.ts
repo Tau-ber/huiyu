@@ -5,6 +5,8 @@ import {
   mailItems,
   mailChoices,
   sameMail,
+  sameReply,
+  replyRecipient,
   stepMail,
   type MailItem,
   type MailFilter,
@@ -25,6 +27,56 @@ const letter = (id: string, overrides: Partial<Letter> = {}): Letter => ({
   ...overrides,
 })
 const urgent = now + urgentWindow
+test('旋钮选回复核对原信的每一个身份字段，同名对象和相同 ID 不足以插入', () => {
+  const original = letter('q')
+  assert.ok(sameReply(original, { ...original }, now))
+  assert.equal(sameReply(original, undefined, now), false)
+  for (const changed of [
+    { id: 'x' },
+    { platform: 'weixin' },
+    { demo: false },
+    { author: '小唐' },
+    { peer: '会话 2' },
+    { at: now },
+    { thread: '2' },
+    { group: true },
+    { text: '另一句' },
+    { expiresAt: urgent },
+  ] satisfies Partial<Letter>[]) {
+    assert.equal(sameReply(original, { ...original, ...changed }, now), false)
+  }
+})
+
+test('回复到期、拟稿、发送及需核实时都不接受旋钮插入，休眠后按当前时间重算', () => {
+  const a = letter('a', { expiresAt: urgent })
+  assert.ok(sameReply(a, a, urgent - 1))
+  assert.equal(sameReply(a, a, urgent), false)
+  for (const changed of [
+    { working: true },
+    { expired: true },
+    { state: 'sending' },
+    { state: 'sent' },
+    { state: 'unknown' },
+    { state: 'reviewed' },
+  ] satisfies Partial<Letter>[]) {
+    const b = { ...a, ...changed }
+    assert.equal(sameReply(a, b, now), false)
+    assert.equal(sameReply(b, a, now), false)
+  }
+})
+
+test('选回复注明平台、模拟状态、私聊或群聊和话题，不把正文当作收件人', () => {
+  assert.equal(replyRecipient(letter('q')), 'QQ · 本地模拟 · 私聊 · 小禾')
+  assert.equal(replyRecipient(letter('w', { platform: 'weixin', demo: false })), '微信 · 私聊 · 小禾')
+  assert.equal(
+    replyRecipient(letter('g', { peer: '同学群', group: true })),
+    'QQ · 本地模拟 · 群聊 同学群 · 小禾',
+  )
+  assert.equal(
+    replyRecipient(letter('t', { platform: 'telegram', thread: '三', peer: '会话二' })),
+    'Telegram · 本地模拟 · 私聊 · 小禾 · 会话二 · 话题 三',
+  )
+})
 const drafts = { w: '还在编辑', q: '  ', g: '先放一放', u: '不能展示' }
 const letters = [
   letter('q'),

@@ -1,4 +1,4 @@
-// Archived v0.1 through v0.24 -> current development build (or --packaged), then back and forward.
+// Archived v0.1 through v0.25 -> current development build (or --packaged), then back and forward.
 // Both versions run the real UI. Only the HTTP endpoint below may receive test messages.
 import { binaryFor } from './artifacts.ts'
 import { electron } from './quiet-electron.mjs'
@@ -27,8 +27,8 @@ const startFlags = process.argv.slice(2).filter((arg) => arg !== '--packaged')
 assert.ok(
   flags.size === process.argv.length - 2 &&
     startFlags.length <= 1 &&
-    startFlags.every((flag) => /^--from-v(?:[2-9]|1[0-9]|2[0-4])$/.test(flag)),
-  '用法 node scripts/verify-upgrade.mjs [--from-v2 至 --from-v24] [--packaged]',
+    startFlags.every((flag) => /^--from-v(?:[2-9]|1[0-9]|2[0-5])$/.test(flag)),
+  '用法 node scripts/verify-upgrade.mjs [--from-v2 至 --from-v25] [--packaged]',
 )
 const start = startFlags.length ? Number(startFlags[0].slice('--from-v'.length)) : 1
 const oldVersion = '0.' + start + '.0'
@@ -319,7 +319,9 @@ async function mailRoundTrip() {
   assert.equal(requests.length, 2)
   if (hadMail) {
     console.log(
-      '通过 · SU7 Companion 与洄语往返保留 K01、K08 选信和 K09 恢复点，第二版键位文件可预览，旧版改名后两键仍可打开来信',
+      '通过 · v' +
+        oldVersion +
+        ' 与洄语往返保留 K01、K08 选信和 K09 恢复点，第二版键位文件可预览，旧版改名后两键仍可打开来信',
     )
     return
   }

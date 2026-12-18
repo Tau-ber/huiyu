@@ -31,6 +31,7 @@ const server = createServer(async (req, res) => {
     let raw = ''
     for await (const chunk of req.setEncoding('utf8')) raw += chunk
     const body = JSON.parse(raw)
+    assert.doesNotMatch(raw, /旋钮选回复|谢谢提醒，我记下了|稍后回复|回复专用词/u)
     assert.equal(body.stream, true)
     assert.equal(body.model, 'mock-chat')
     const chat = body.messages.filter((m) => m.role !== 'system')
@@ -180,6 +181,25 @@ try {
     const reply = page.getByLabel('回复内容', { exact: true })
     if (count === 0) await reply.fill('选信时的私密草稿')
     assert.equal(await reply.inputValue(), '选信时的私密草稿')
+    await click('旋钮选回复')
+    const dialog = q('dialog[aria-label="旋钮选回复"]')
+    const field = dialog.getByRole('combobox')
+    await visible(dialog.locator('mark'))
+    assert.equal(await dialog.getByRole('button', { name: '停止生成' }).count(), 0)
+    await field.fill('回复专用词')
+    await visible(dialog.getByText(/没有匹配项/))
+    await field.fill('')
+    await visible(dialog.locator('mark'))
+    await b.emit(b.turn(-1))
+    await b.press(2)
+    await b.press(1)
+    await b.press(8)
+    await visible(dialog.locator('mark').filter({ hasText: '谢谢提醒，我记下了！' }))
+    await b.press(0)
+    await mail.replyFocus()
+    assert.equal(await reply.inputValue(), '选信时的私密草稿谢谢提醒，我记下了！')
+    await reply.press('ControlOrMeta+z')
+    assert.equal(await reply.inputValue(), '选信时的私密草稿')
     await b.press(5)
     await b.press(1)
     await b.press(2)
@@ -238,7 +258,7 @@ try {
   assert.equal((await c.state()).lines.length, 4)
   await b.writes(1)
   console.log(
-    '通过 · 模型授权前、回复中与结束后各选信一次。授权弹窗不接受选信，新建、继续和停止未穿透，三条来信及社交草稿未进模型，正文与聊天草稿不变',
+    '通过 · 模型授权前、回复中与结束后各选信、选回复并撤销。新建、继续和停止未穿透，三条来信、搜索词和社交草稿未进模型，聊天草稿不变',
   )
   console.log(
     '通过 · 同一合成实体在模型授权前、流式回复中、授权后逐项核对。检查继续、停止、重复按住和方向错位，映射状态不变，未上传信号或增加请求',

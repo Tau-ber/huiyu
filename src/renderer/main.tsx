@@ -32,7 +32,7 @@ import { Device, deviceLabel, type DeviceState, type Action } from '../device'
 import type { Command, Result, Review, Room, Send, State, Update } from '../shared/api'
 import { AppContext, Modal, Seal, type Panel } from './ui'
 import { Chat } from './Chat'
-import type { ChatDraft } from './Phrases'
+import type { DialDraft } from './Phrases'
 import type { PickerInput, PickerSession } from './DialPicker'
 import { PersonPanel, Services } from './Panels'
 import { Share } from './Share'
@@ -110,7 +110,7 @@ function App({ s, apply, warning }: { warning?: string; s: State; apply: (s: Sta
   const [picker, setPicker] = useState<PickerSession>()
   const pickerInput = useRef<PickerInput>(null)
   const mail = useRef<MailControl>(null)
-  const dialDraft = useRef<ChatDraft>(null)
+  const dialDraft = useRef<DialDraft>(null)
   const composing = useRef(false)
   const focusRoom = useRef<string | null>(null)
   const [drafts, setDrafts] = useState<Record<string, string>>({})

@@ -1,10 +1,11 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { CaretRight, MagnifyingGlass } from '@phosphor-icons/react'
 import type { Device, Action } from '../device'
-import { chatChoices, filterChoices, resumeChoices, type DialChoice } from '../shared/dial-list'
-import type { DraftRange } from '../shared/phrase-book'
+import { phraseChoices, filterChoices, resumeChoices, type DialChoice } from '../shared/dial-list'
+import { insertText, type DraftRange } from '../shared/phrase-book'
+import { socialLimit } from '../shared/social'
 import type { Location } from './Search'
-import { Dial } from './Dial'
+import { Dial, keepDialSelectionVisible } from './Dial'
 import { Modal, useApp } from './ui'
 import './dial-picker.css'
 
@@ -12,6 +13,7 @@ export type PickerSession = { room: string; person: string } & (
   { kind: 'phrases'; before: DraftRange } | { kind: 'resume' }
 )
 export type PickerInput = (action: Action) => void
+export type ReplySession = Extract<PickerSession, { kind: 'phrases' }> & { replyTo: string }
 
 const stamp = new Intl.DateTimeFormat('zh-CN', {
   month: 'numeric',
@@ -21,19 +23,20 @@ const stamp = new Intl.DateTimeFormat('zh-CN', {
 })
 
 type Props = {
-  session: PickerSession
   device: Device
   control: Ref<PickerInput>
   close: () => void
-  jump: (target: Location) => void
-  insert: (before: DraftRange, text: string) => string | undefined
-}
+  insert: (before: DraftRange, text: string) => string | undefined | Promise<string | undefined>
+} & ({ session: PickerSession; jump: (target: Location) => void } | { session: ReplySession; jump?: never })
 
 export default function DialPicker({ session, device, control, close, jump, insert }: Props) {
   const { s, run } = useApp()
   const { kind, person } = session
   const owner = s.people.find((p) => p.id === person)
   const phrases = kind === 'phrases'
+  const reply = 'replyTo' in session
+  const scope = reply ? 'reply' : 'chat'
+  const title = reply ? '旋钮选回复' : phrases ? '聊天常用语' : '续聊清单'
   const [all, load] = useState<DialChoice[]>()
   const [error, fail] = useState('')
   const [query, search] = useState('')
@@ -47,21 +50,28 @@ export default function DialPicker({ session, device, control, close, jump, inse
   const composing = useRef(false)
   const field = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
+  const insertion = useRef<HTMLElement>(null)
   const generating = s.lines.at(-1)?.status === 'stream'
   const streaming = !phrases && generating
   const active = rows[index]
   const replace = phrases && session.before.end !== session.before.start
   const label = phrases ? (replace ? '替换选区' : '插入草稿') : '回到原文'
+  const preview = reply && active ? insertText(session.before, active.text, socialLimit) : undefined
+  const problem = error || preview?.error
+  useLayoutEffect(() => {
+    const mark = insertion.current
+    return keepDialSelectionVisible(mark?.closest('.dial-detail'), mark)
+  }, [active, query])
   useEffect(() => {
     let cancelled = false
     const result = phrases
-      ? run({ op: 'phrases', action: 'list', scope: 'chat', person })
+      ? run({ op: 'phrases', action: 'list', scope, person })
       : run({ op: 'resume', action: 'list', person })
     void result.then((r) => {
       if (cancelled) return
       if (r.error || r.state.person !== person || r.state.room !== session.room)
         return fail(r.error || '会话已切换，请重新打开。')
-      if (phrases && r.phrases) load(chatChoices(r.phrases, s.mode))
+      if (phrases && r.phrases) load(phraseChoices(r.phrases, s.mode, scope))
       else if (!phrases && r.resume) load(resumeChoices(r.resume))
       else fail('读取失败，请重新打开。')
     })
@@ -88,7 +98,8 @@ export default function DialPicker({ session, device, control, close, jump, inse
       )
   }, [rows, query])
   useLayoutEffect(() => {
-    list.current?.children[index]?.scrollIntoView({ block: 'nearest' })
+    const area = list.current
+    return keepDialSelectionVisible(area, area?.children[index])
   }, [index, rows])
   function move(to: number) {
     cursor.current = to
@@ -97,13 +108,26 @@ export default function DialPicker({ session, device, control, close, jump, inse
   }
   async function confirm() {
     const choice = rows[cursor.current]
-    if (!choice || busy.current || composing.current || streaming) return
+    if (!choice || busy.current || composing.current || streaming || document.hidden) return
     busy.current = true
     if (session.kind === 'phrases') {
-      const problem = insert(session.before, choice.text)
-      if (problem) {
+      // Multiple detents and a press may arrive in one report batch. Always
+      // verify the live cursor, not the preview from the last React render.
+      if (reply) {
+        const checked = insertText(session.before, choice.text, socialLimit)
+        if (checked.error) {
+          busy.current = false
+          fail(checked.error)
+          return
+        }
+        fail('')
+        lock(true)
+      }
+      const issue = await insert(session.before, choice.text)
+      if (issue) {
         busy.current = false
-        fail(problem)
+        lock(false)
+        fail(issue)
       }
       return
     }
@@ -117,18 +141,19 @@ export default function DialPicker({ session, device, control, close, jump, inse
       line: turn.line,
       revision: 'revision' in turn ? turn.revision : undefined,
     })
-    if (result.page && result.focus === turn.line && result.page.room === turn.room)
+    if (jump && result.page && result.focus === turn.line && result.page.room === turn.room)
       return jump({ ...result.page, focus: turn.line })
     busy.current = false
     lock(false)
     fail(result.error || '无法定位原提问，请重新打开。')
   }
   function dismiss() {
-    if (!busy.current && !composing.current) close()
+    if ((!busy.current || reply) && !composing.current) close()
   }
   function navigate(a: Action) {
-    if (busy.current || composing.current) return
+    if (composing.current) return
     if (a === kind) return dismiss()
+    if (busy.current) return
     if (a === 'confirm') return void confirm()
     if (!rows.length || (a !== 'prev' && a !== 'next')) return
     const delta = a === 'prev' ? -1 : 1
@@ -137,13 +162,9 @@ export default function DialPicker({ session, device, control, close, jump, inse
   }
   useImperativeHandle(control, () => navigate)
   return (
-    <Modal
-      title={phrases ? '聊天常用语' : '续聊清单'}
-      close={dismiss}
-      actions={<span className="clip dial-owner">{owner?.name}</span>}
-    >
+    <Modal title={title} close={dismiss} actions={<span className="clip dial-owner">{owner?.name}</span>}>
       <div
-        className="dial-picker"
+        className={reply ? 'dial-picker reply-picker' : 'dial-picker'}
         onKeyDown={(e) => {
           if (
             e.nativeEvent.isComposing ||
@@ -169,13 +190,25 @@ export default function DialPicker({ session, device, control, close, jump, inse
           }
         }}
       >
+        {reply && (
+          <div className="row dial-recipient">
+            <span className="clip grow" title={session.replyTo}>
+              {session.replyTo}
+            </span>
+            {preview?.value !== undefined && (
+              <small>
+                {preview.value.length} / {socialLimit}
+              </small>
+            )}
+          </div>
+        )}
         <div className="row dial-filter">
           <MagnifyingGlass aria-hidden />
           <input
             type="search"
             ref={field}
             role="combobox"
-            aria-label={phrases ? '搜索聊天常用语' : '搜索续聊'}
+            aria-label={reply ? '搜索常用回复' : phrases ? '搜索聊天常用语' : '搜索续聊'}
             aria-controls="dial-options"
             aria-expanded="true"
             aria-autocomplete="list"
@@ -183,7 +216,7 @@ export default function DialPicker({ session, device, control, close, jump, inse
             className="grow"
             maxLength={100}
             value={query}
-            disabled={pending}
+            readOnly={pending}
             placeholder={phrases ? '搜索标题或正文' : '搜索提问、会话或便签'}
             onChange={(e) => {
               search(e.target.value)
@@ -235,7 +268,13 @@ export default function DialPicker({ session, device, control, close, jump, inse
         )}
         {active && (
           <div className="dial-detail" key={index + ':' + query} tabIndex={0}>
-            {active.turn ? (
+            {reply && preview?.value !== undefined ? (
+              <div aria-label="插入后的草稿">
+                {session.before.value.slice(0, session.before.start)}
+                <mark ref={insertion}>{active.text}</mark>
+                {session.before.value.slice(session.before.end)}
+              </div>
+            ) : active.turn ? (
               <>
                 {active.turn.title !== active.turn.question && <strong>{active.turn.title}</strong>}
                 <p>我 · {active.turn.question}</p>
@@ -251,34 +290,38 @@ export default function DialPicker({ session, device, control, close, jump, inse
             )}
           </div>
         )}
-        <small className={active && error ? 'error' : ''} role="status">
-          {(active && error) ||
-            (streaming
-              ? '正在回复，结束后可回到原文。'
-              : phrases
-                ? '转动预选，按下' + label + '。发送前还可以修改。'
-                : '转动预选，按下回到原提问。保留两边草稿。')}
+        <small className={active && problem ? 'error' : ''} role="status">
+          {(active && problem) ||
+            (reply
+              ? pending
+                ? '正在核对原信…'
+                : '按下旋钮' + label + '，不会发送。'
+              : streaming
+                ? '正在回复，结束后可回到原文。'
+                : phrases
+                  ? '转动预选，按下' + label + '。发送前还可以修改。'
+                  : '转动预选，按下回到原提问。保留两边草稿。')}
         </small>
         <div className="row spread dial-footer">
           {s.virtual ? (
             <div className="su7-device">
-              <Dial device={device} angle={angle} picker />
+              <Dial device={device} angle={angle} picker disabled={pending} />
             </div>
           ) : (
             <small>↑ ↓ 预选　回车确认</small>
           )}
           <div className="row">
-            {generating && (
+            {generating && !reply && (
               <button className="danger" disabled={pending} onClick={() => void run({ op: 'stop' })}>
                 停止生成
               </button>
             )}
-            <button disabled={pending} onClick={dismiss}>
+            <button disabled={pending && !reply} onClick={dismiss}>
               取消
             </button>
             <button
               className="primary"
-              disabled={pending || !active || streaming}
+              disabled={pending || !active || streaming || !!preview?.error}
               onClick={() => void confirm()}
             >
               {label}

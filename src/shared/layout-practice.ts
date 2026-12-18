@@ -22,6 +22,7 @@ export type Practice = {
   menu?: { kind: List; index: number }
   focus?: 'ask' | 'draft' | 'memory' | 'inbox'
   letter?: number
+  replyDrafts: string[]
   last?: TrialInput
   message: string
   turns: number
@@ -33,6 +34,7 @@ const phrases = ['帮我梳理思路', '拆成三个步骤', '再举一个例子
 // These are fixed samples. Opening a practice layout must never read the inbox.
 const correspondents = ['QQ · 小禾', '微信 · 阿远', 'Telegram · 小唐']
 const letters = ['周末去图书馆吗？', '这本书你读到哪了？', '跑步路线发我看看？']
+const replies = ['我晚点回你。', '明天方便吗？', '谢谢提醒！']
 // Only a short tail of synthetic text is needed for the two-line display.
 function appendPhrase(draft: string, text: string) {
   const chars = Array.from(draft + text)
@@ -55,6 +57,7 @@ export function startPractice(): Practice {
     person: 0,
     mode: '陪伴',
     shelves,
+    replyDrafts: letters.map(() => ''),
     turns: 0,
     created: 0,
     message: '点左边的按键，或转动旋钮看看效果。',
@@ -70,12 +73,18 @@ export function readPractice(state: Practice, layout: Layout) {
     state.menu?.kind === 'inbox'
       ? correspondents
       : state.menu?.kind === 'phrases'
-        ? phrases
+        ? state.focus === 'inbox'
+          ? replies
+          : phrases
         : topics[state.mode]
   return {
     mail:
       state.focus === 'inbox' && state.letter !== undefined
-        ? { from: correspondents[state.letter], text: letters[state.letter] }
+        ? {
+            from: correspondents[state.letter],
+            text: letters[state.letter],
+            draft: state.replyDrafts[state.letter],
+          }
         : undefined,
     person: people[state.person],
     active,
@@ -118,6 +127,8 @@ export function practice(state: Practice, layout: Layout, event: TrialInput): Pr
     active.running ? updateRoom(from, { running: false, outcome: 'stopped' }) : from
   if (event.type === 'escape') {
     if (state.menu) return message('已收起清单。', { ...base, menu: undefined })
+    if (state.focus === 'inbox')
+      return message('已返回示例聊天，来信草稿仍在。', { ...base, focus: undefined, letter: undefined })
     if (candidate) return message('已取消预选，仍在原来的' + scope + '。', { ...base, preview: undefined })
     return state
   }
@@ -129,6 +140,25 @@ export function practice(state: Practice, layout: Layout, event: TrialInput): Pr
   if (!action) return state
   const menu = state.menu
   if (action === 'none') return message('这个位置留空，按下不会执行动作。')
+  if (state.focus === 'inbox' && state.letter !== undefined) {
+    if (!menu) {
+      if (action === 'phrases' || action === 'inbox')
+        return message(action === 'phrases' ? '转动选回复，按下只写入示例草稿。' : '转动选信，按下打开。', {
+          ...base,
+          menu: { kind: action, index: action === 'inbox' ? state.letter : 0 },
+        })
+      return message('来信中不执行聊天操作，Esc 返回。')
+    }
+    if (action === 'stop') return message('来信中不会中断聊天，Esc 返回。')
+    if (menu.kind === 'phrases' && action === 'confirm') {
+      const i = state.letter
+      return message('已插入示例回复，不会发送。Esc 返回聊天。', {
+        ...base,
+        menu: undefined,
+        replyDrafts: state.replyDrafts.with(i, appendPhrase(state.replyDrafts[i], items[menu.index])),
+      })
+    }
+  }
   if (action === 'prev' || action === 'next') {
     const delta = action === 'next' ? 1 : -1
     const length = menu ? items.length : options.length
@@ -157,12 +187,14 @@ export function practice(state: Practice, layout: Layout, event: TrialInput): Pr
     const done = { ...base, menu: undefined, preview: undefined, focus: undefined }
     if (menu) {
       const text = items[menu.index]
-      if (menu.kind === 'inbox')
-        return message('仅打开示例来信，不会拟稿或发送。', {
+      if (menu.kind === 'inbox') {
+        const key = layout.mapping.indexOf('phrases') + 1
+        return message(key ? '按 K0' + key + ' 选回复，Esc 返回聊天。' : '仅打开示例来信，Esc 返回聊天。', {
           ...done,
           focus: 'inbox',
           letter: menu.index,
         })
+      }
       if (menu.kind === 'phrases') {
         return message(
           '常用语已插入示例草稿，不会发送。',

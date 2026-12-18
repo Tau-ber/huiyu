@@ -6,13 +6,16 @@
 
 ![洄语的聊天窗口与角色列表](docs/screens/home.png)
 
-[快速试用](#快速试用) · [连接模型](docs/MODEL.md) · [QQ、微信与 Telegram](docs/SOCIAL.md) · [SU7 设备](docs/DEVICE.md) · [使用手册](docs/GUIDE.md) · [构建与测试](docs/BUILD.md)
+[快速试用](#快速试用) · [连接模型](docs/MODEL.md) · [QQ、微信与 Telegram](docs/SOCIAL.md) · [SU7 设备](docs/DEVICE.md) · [使用手册](docs/GUIDE.md) · [构建与测试](docs/BUILD.md) · [版本记录](STATUS.md)
 
 ## 快速试用
 
 ### 从源码启动
 
-使用 **Node.js 24、npm 11** 和 Git。在 macOS 终端或 Windows PowerShell 中运行以下命令。Windows 如遇脚本执行限制，可将 `npm` 写成 `npm.cmd`。
+当前版本为 **v0.26.0**。准备好 **Node.js 24、npm 11**，再按下面任一方式取得源码。
+
+- [下载当前主分支 ZIP](https://github.com/Tau-ber/huiyu/archive/refs/heads/main.zip)，解压后在包含 `package.json` 的目录依次执行 `npm ci` 和 `npm start`。
+- 已有 Git 时，在 macOS 终端或 Windows PowerShell 中运行下列命令。Windows 如遇脚本执行限制，可将 `npm` 写成 `npm.cmd`。
 
 ```sh
 git clone https://github.com/Tau-ber/huiyu.git
@@ -21,13 +24,13 @@ npm ci
 npm start
 ```
 
-第一次安装依赖和准备 Electron 运行时需要联网。已有源码压缩包时，先解压，在包含 `package.json` 的目录执行最后两行。[下载与启动排错](docs/BUILD.md)
+第一次安装依赖和准备 Electron 运行时需要联网。安装完成后可以离线使用本地模拟。[下载与启动排错](docs/BUILD.md)
 
 ### 用三分钟试试角色记忆
 
-1. **留下称呼。** 首次打开默认选中白龙星遥。点「试用示例」，再到「记忆 → 待确认」保存称呼。也可以直接说「叫我小雨」，由你决定是否保存。
-2. **重启再问。** 新建会话，问「你记得我叫什么吗？」。切到澄海再问一遍，看看两位角色各自记住了什么。
-3. **看看下一次请求。** 回到星遥，打开「记忆 → 下次请求」。检查人设、记忆和历史，尝试暂停一条记忆。已写在历史里的内容需要另外排除。
+1. **留下称呼。** 首次打开默认选中白龙星遥。点「试用示例」，到「记忆 → 待确认」找到「叫我 Marlow」，点「确认保存」。也可以直接说「叫我小雨」，由你决定是否保存。
+2. **重启再问。** 完全退出洄语后重新打开，用星遥新建会话，问「你记得我叫什么吗？」。切到澄海再问一遍，看看两位角色各自记住了什么。
+3. **看看下一次请求。** 回到星遥，打开「记忆 → 下次请求」。查看将带入的记忆。回到「记忆」页取消勾选称呼，再看「下次请求」。已写在历史里的内容需要另外排除。
 
 内置「本地模拟」用固定规则回复，适合验证交互。要进行真实推理，在「模型服务」中添加兼容 Chat Completions 的文本服务，填写接口地址和模型 ID。可以连接[本机 Qwen](docs/REAL-MODEL.md)，也可以使用自己信任的服务。外部服务可能计费，仓库不附模型权重或密钥。
 
@@ -47,13 +50,17 @@ npm start
 
 ![在不同平台的来信之间用键盘或旋钮选择](docs/screens/mail-dial.png)
 
+**v0.26 可以接着选一句回复。** 在小禾的回复框里输入「小禾，先等等」，选中「先等等」。点「[旋钮选回复](docs/REPLY-DIAL.md)」，搜索「稍后回复」，按回车替换高亮部分。按 `⌘ Z` 或 `Ctrl Z` 可立即撤销。没有 SU7 也能使用。接上键盘后可以导入[可选示例](docs/reply-layout.example.json)，用 K08 选信、K09 选回复。默认键位保持不变。
+
 | 连接 | 支持的范围 |
 | --- | --- |
 | [QQ 机器人](docs/QQ.md) | 使用开放平台 AppID 与 AppSecret，接收机器人单聊和群内提及机器人的文字 |
 | [微信 ClawBot](docs/WEIXIN.md) | 扫码配对，仅处理绑定本人发给机器人的文字 |
 | [Telegram Bot](docs/TELEGRAM.md) | 使用专用 Bot Token，接收机器人私聊文字，按原会话和话题回复 |
 
-默认不连接任何平台。实际连接需要相应账号权限和网络条件。客户端不读取个人聊天数据库或通讯录，也不会代发给任意联系人。来信和回复草稿只在本次运行中暂存。详见[选信指南](docs/MAIL-DIAL.md)与[社交数据范围](docs/SOCIAL.md)。
+默认不连接任何平台。实际连接需要相应账号权限和网络条件。客户端不读取个人聊天数据库或通讯录，也不会代发给任意联系人。
+
+来信和回复草稿只在本次运行中暂存。**三个平台共用 60 个收件位置**。满箱且没有可清理的消息时，客户端会忽略新来信并显示计数，重要消息请回原平台核对。详见[收件箱管理](docs/INBOX.md)、[选信指南](docs/MAIL-DIAL.md)与[社交数据范围](docs/SOCIAL.md)。
 
 ## 本机数据与升级
 
@@ -64,6 +71,8 @@ npm start
 
 ## 开发与验证
 
+想快速核对这份 README，在 `npm ci` 后运行 `npm run verify:readme`。它会从空白资料开始，在后台走完上述角色记忆和三平台选信、选回复的操作。完整开发检查可分步进行。
+
 ```sh
 npm run check
 npm test
@@ -72,7 +81,7 @@ npm run verify:source
 npm run smoke
 ```
 
-交互测试需要可运行 Electron 的桌面环境，使用[独立的隐藏窗口](docs/BACKGROUND.md)。无需模型密钥、社交账号或实体键盘。`npm run mock` 可启动本机兼容接口进行开发联调。`npm run verify:source` 可检查文件范围和文档链接。
+交互测试需要可运行 Electron 的桌面环境，使用[独立的隐藏窗口](docs/BACKGROUND.md)。无需模型密钥、社交账号或实体键盘。`npm run mock` 可启动本机兼容接口进行开发联调。`npm run verify:source` 可检查文件范围、文档链接和章节跳转。
 
 | 目标 | 打包命令 | 解压后打开 |
 | --- | --- | --- |

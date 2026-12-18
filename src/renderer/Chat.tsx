@@ -1,5 +1,5 @@
 import { Daily } from './Daily'
-import { PhraseButton, type ChatDraft } from './Phrases'
+import { PhraseButton, type DialDraft } from './Phrases'
 import { DataAccess } from './DataAccess'
 import { TurnInfo, CarryHint } from './TurnInfo'
 import type { Location } from './Search'
@@ -31,7 +31,7 @@ import { Seal, useApp, Modal } from './ui'
 const Body = lazy(() => import('./Markdown'))
 const MarkDialog = lazy(() => import('./Resume').then((m) => ({ default: m.MarkDialog })))
 type ChatProps = {
-  dialDraft: React.RefObject<ChatDraft | null>
+  dialDraft: React.RefObject<DialDraft | null>
   send: (text: string, retry?: string, fromDraft?: boolean, branch?: string, inspect?: boolean) => void
   location?: Location
   locate: (target?: Location) => void

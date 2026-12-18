@@ -47,6 +47,48 @@ test('旋钮选信试按固定展示三封示例，确认、取消、停止均�
   }
 })
 
+test('试按从选信进入独立回复，继续、停止和模式不穿透，确认只改原信草稿', () => {
+  const l = { ...layout, mapping: layout.mapping.with(7, 'inbox') }
+  const reading = run(l, key(9), knob, key(1), key(8), knob)
+  assert.match(reading.message, /K09/)
+  const menu = practice(reading, l, key(9))
+  assert.deepEqual(view(menu, l).items, ['我晚点回你。', '明天方便吗？', '谢谢提醒！'])
+  for (const back of [escape, key(9)]) {
+    const closed = practice(menu, l, back)
+    assert.equal(view(closed, l).mail?.draft, '')
+    assert.equal(closed.menu, undefined)
+  }
+  for (const input of [key(1), key(2), key(3), key(7), key(8)]) {
+    assert.ok(view(practice(menu, l, input), l).active.running)
+    assert.deepEqual(practice(menu, l, input).menu, menu.menu)
+  }
+  const events = [key(9), knob, key(1), key(8), knob, key(9), turn(1), key(5)]
+  const chosen = run(l, ...events)
+  assert.equal(view(chosen, l).mail?.draft, '明天方便吗？')
+  assert.deepEqual(chosen.shelves, reading.shelves)
+  assert.equal(view(chosen, l).active.draft, '帮我梳理思路')
+  const next = [...events, key(8), turn(1), knob, key(9), turn(-1), knob]
+  assert.deepEqual(run(l, ...next).replyDrafts, ['明天方便吗？', '谢谢提醒！', ''])
+  const back = run(l, ...next, key(8), turn(-1), knob)
+  assert.equal(view(back, l).mail?.draft, '明天方便吗？')
+  assert.equal(view(practice(back, l, escape), l).mail, undefined)
+  assert.deepEqual(practice(back, l, reset), initial)
+})
+
+test('试按回复跟随实际映射位置，重复插入有界，切换示例来信不读聊天草稿', () => {
+  for (let i = 0; i < 9; i++) {
+    const j = (i + 1) % 9
+    const l = { ...layout, mapping: defaultMapping.with(j, 'inbox').with(i, 'phrases') }
+    let state = run(l, key(j + 1), turn(-1), knob)
+    assert.match(state.message, new RegExp('K0' + (i + 1)))
+    for (let round = 0; round < 32; round++) state = practice(practice(state, l, key(i + 1)), l, knob)
+    assert.equal(state.replyDrafts[0], '')
+    assert.equal(state.replyDrafts[1], '')
+    assert.ok(Array.from(state.replyDrafts[2]).length <= 25)
+    assert.equal(view(state, l).active.draft, '')
+  }
+})
+
 test('试按只接受键位与输入，界面和状态模块不访问聊天、设备、网络、存储或计时器', () => {
   for (const path of ['src/shared/layout-practice.ts', 'src/renderer/LayoutPractice.tsx']) {
     const source = readFileSync(path, 'utf8')
