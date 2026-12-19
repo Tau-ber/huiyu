@@ -195,7 +195,9 @@ export function mailControlFit(scope) {
       problems.push('窗口越界')
     for (const e of [host, ...host.querySelectorAll('*')]) {
       if (!(e instanceof HTMLElement) || !e.clientWidth || e.matches('option,.clip,input')) continue
-      const scrollable = e.matches('.mail-dial-list,.mail-dial-text,.dial-results,.dial-detail')
+      const scrollable = e.matches(
+        '.mail-dial-list,.mail-dial-text,.dial-results,.dial-detail,.suggestion-text',
+      )
       if (e.scrollWidth > e.clientWidth + 2 || (!scrollable && e.scrollHeight > e.clientHeight + 2))
         problems.push([
           e.className || e.tagName,

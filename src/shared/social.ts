@@ -3,6 +3,13 @@ export type Platform = (typeof platforms)[number]
 export const botName = { qq: 'QQ', weixin: '微信', telegram: 'Telegram' }
 export const sampleActors = ['小禾', '阿远', '小唐'] as const
 export const socialLimit = 1600
+export const draftTones = {
+  natural: '跟随角色',
+  short: '简短',
+  warm: '体贴',
+  ask: '先问一句',
+} as const
+export type DraftTone = keyof typeof draftTones
 export const inboxLimit = 60
 export const urgentWindow = 600_000
 export const reviewOutcomes = { seen: '看到回复', missing: '暂未看到' } as const
@@ -93,7 +100,7 @@ export type SocialCommand =
     }
   | { op: 'pin'; platform: 'weixin'; step: string; code: string }
   | { op: 'discard' | 'cancel'; id: string }
-  | { op: 'draft'; id: string; history: boolean; local: boolean }
+  | { op: 'draft'; id: string; history: boolean; local: boolean; tone?: DraftTone }
   | { op: 'reply'; id: string; text: string; simulateUnknown?: boolean }
   | { op: 'reviewReply'; id: string; checked: true; outcome: ReviewOutcome }
   | { op: 'confirm'; id: string; token: string }

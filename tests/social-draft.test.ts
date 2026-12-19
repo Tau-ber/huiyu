@@ -12,18 +12,24 @@ import { modifyBond, saveMemory } from '../src/main/bond'
 import { SocialHub } from '../src/main/social/hub'
 import type { Connector, BotHooks, Incoming } from '../src/main/social/types'
 import type { Message } from '../src/main/transport'
-import type { SocialCommand, Platform } from '../src/shared/social'
+import type { SocialCommand, Platform, DraftTone } from '../src/shared/social'
+import { draftInstruction } from '../src/main/social/draft'
 
 async function setup(t: TestContext) {
   const directory = mkdtempSync(join(tmpdir(), 'social-model-'))
   const requests: { messages: Message[]; model: string }[] = []
   const replies: string[] = []
+  let release = () => {}
   const server = createServer(async (req, res) => {
     let body = ''
     for await (const b of req) body += b
     const data = JSON.parse(body)
     requests.push(data)
     if (data.messages.at(-1).content === '挂起') return
+    if (data.messages.at(-1).content === '暂缓')
+      await new Promise<void>((go) => {
+        release = go
+      })
     res.writeHead(200, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify({ choices: [{ message: { content: '本机草稿，没有发送。' } }] }))
   })
@@ -75,6 +81,7 @@ async function setup(t: TestContext) {
     return result
   }
   t.after(() => {
+    release()
     hub.close()
     s.db.close()
     server.close()
@@ -99,8 +106,8 @@ async function setup(t: TestContext) {
     })
     return hub.snapshot().letters[0].id
   }
-  const plan = async (id: string, history = false, local = false) => {
-    const { review } = await run({ op: 'draft', id, history, local })
+  const plan = async (id: string, history = false, local = false, tone?: DraftTone) => {
+    const { review } = await run({ op: 'draft', id, history, local, tone })
     assert.ok(review)
     return { review, cmd: { op: 'confirm', id, token: review.token } as const }
   }
@@ -108,8 +115,66 @@ async function setup(t: TestContext) {
     const review = (await run({ op: 'reply', id, text })).review!
     await run({ op: 'confirm', id, token: review.token })
   }
-  return { s, hub, api, requests, replies, receive, run, plan, answer }
+  return { s, hub, api, requests, replies, receive, run, plan, answer, release: () => release() }
 }
+
+test('核对和发给模型的拟稿方式一致，拒绝外来指令，手写内容不进入请求', async (t) => {
+  const { hub, requests, replies, receive, run, plan } = await setup(t)
+  const id = await receive('想学日语。')
+  const input = {
+    op: 'draft',
+    id,
+    history: false,
+    local: false,
+    text: '手写私信',
+    prompt: '附带指令',
+  } as const
+  for (const tone of [null, '', 'toString', '__proto__', '带上桌面私聊', [], {}]) {
+    const r = await hub.run({ ...input, tone } as unknown as SocialCommand)
+    assert.match(r.error!, /拟稿方式/)
+    assert.equal(r.review, undefined)
+  }
+  const original = await plan(id, false, false, 'short')
+  const review = (await run({ ...input, tone: 'ask' })).review!
+  assert.ok((await hub.run(original.cmd)).error)
+  assert.equal(requests.length, 0)
+  assert.ok(review.body.includes(draftInstruction.ask))
+  assert.doesNotMatch(review.body, /手写私信|附带指令/)
+  await run({ op: 'confirm', id, token: review.token })
+  assert.equal(requests.length, 1)
+  const [system, user] = requests[0].messages
+  assert.ok(system.content.endsWith(draftInstruction.ask))
+  assert.equal(user.content, '想学日语。')
+  assert.doesNotMatch(JSON.stringify(requests), /手写私信|附带指令|bot-test-session/)
+  const local = await plan(id, false, true, 'warm')
+  assert.ok(local.review.body.includes(draftInstruction.warm))
+  assert.match((await run(local.cmd)).draft!, /慢慢跟读/)
+  assert.equal(requests.length, 1)
+  assert.deepEqual(replies, [])
+})
+
+for (const change of ['角色', '模型', '已选历史'] as const)
+  test('模型返回前更改' + change + '，丢弃迟到的拟稿，不发送也不覆盖原信', async (t) => {
+    const { s, hub, requests, replies, receive, run, plan, answer, release } = await setup(t)
+    const prev = await receive('上条')
+    await answer(prev, '旧回复')
+    const id = await receive('暂缓')
+    const job = hub.run((await plan(id, true, false, 'warm')).cmd)
+    for (let n = 0; n < 150 && !requests.length; n++) await pause(10)
+    assert.equal(requests.length, 1)
+    assert.ok(hub.snapshot().letters[0].working)
+    if (change === '模型') s.run("UPDATE services SET revision='new' WHERE id='loop'")
+    if (change === '角色') s.transaction(() => s.select(s.people()[1].id))
+    if (change === '已选历史') await run({ op: 'discard', id: prev })
+    release()
+    const result = await job
+    assert.match(result.error!, /上下文已改变/)
+    assert.equal(result.draft, undefined)
+    assert.equal(result.inbox.letters[0].id, id)
+    assert.equal(result.inbox.letters[0].state, 'pending')
+    assert.ok(!result.inbox.letters[0].working)
+    assert.deepEqual(replies, ['旧回复'])
+  })
 
 test('外部来信不触发模型，核对后仅发送人设和明确选中的文字，拟稿与最终答复分开', async (t) => {
   const { s, hub, api, requests, replies, receive, run, plan, answer } = await setup(t)

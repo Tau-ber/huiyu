@@ -12,7 +12,7 @@
 
 ### 从源码启动
 
-当前版本为 **v0.26.0**。准备好 **Node.js 24、npm 11**，再按下面任一方式取得源码。
+当前版本为 **v0.27.0**。准备好 **Node.js 24、npm 11**，再按下面任一方式取得源码。
 
 - [下载当前主分支 ZIP](https://github.com/Tau-ber/huiyu/archive/refs/heads/main.zip)，解压后在包含 `package.json` 的目录依次执行 `npm ci` 和 `npm start`。
 - 已有 Git 时，在 macOS 终端或 Windows PowerShell 中运行下列命令。Windows 如遇脚本执行限制，可将 `npm` 写成 `npm.cmd`。
@@ -50,7 +50,13 @@ npm start
 
 ![在不同平台的来信之间用键盘或旋钮选择](docs/screens/mail-dial.png)
 
-**v0.26 可以接着选一句回复。** 在小禾的回复框里输入「小禾，先等等」，选中「先等等」。点「[旋钮选回复](docs/REPLY-DIAL.md)」，搜索「稍后回复」，按回车替换高亮部分。按 `⌘ Z` 或 `Ctrl Z` 可立即撤销。没有 SU7 也能使用。接上键盘后可以导入[可选示例](docs/reply-layout.example.json)，用 K08 选信、K09 选回复。默认键位保持不变。
+**插入常用回复。** 在小禾的回复框里输入「小禾，先等等」，选中「先等等」。点「[旋钮选回复](docs/REPLY-DIAL.md)」，搜索「稍后回复」，按回车替换高亮部分。按 `⌘ Z` 或 `Ctrl Z` 可立即撤销，原来的三个字会重新选中。
+
+**v0.27 可以对照两份草稿。** 保持刚才的选区，把「跟随角色」改成「先问一句」，点「角色拟稿 → 生成本地草稿」。检查下方的预览，点「采用到草稿」，就会得到「小禾，你最想在哪个场景用上日语？」。点「撤销采用」可恢复原文和选区。整个过程没有发出消息。
+
+![原稿和角色拟稿并排显示，预览中只替换选中的一句话](docs/screens/mail-suggestion.png)
+
+[对照拟稿](docs/REPLY-SUGGESTION.md)时可以先编辑建议，也可追加到末尾或替换全文。手写草稿不会随拟稿请求发给模型。没有 SU7 也能使用。接上键盘后可以导入[可选示例](docs/reply-layout.example.json)，用 K08 选信、K09 选回复。默认键位保持不变。
 
 | 连接 | 支持的范围 |
 | --- | --- |
@@ -71,7 +77,7 @@ npm start
 
 ## 开发与验证
 
-想快速核对这份 README，在 `npm ci` 后运行 `npm run verify:readme`。它会从空白资料开始，在后台走完上述角色记忆和三平台选信、选回复的操作。完整开发检查可分步进行。
+想快速核对这份 README，在 `npm ci` 后运行 `npm run verify:readme`。它会从空白资料开始，在后台走完上述角色记忆、三平台选信、常用回复和对照拟稿的操作。完整开发检查可分步进行。
 
 ```sh
 npm run check

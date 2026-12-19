@@ -187,6 +187,62 @@ async function send(text, number, consent = false) {
   console.log('通过 · 第 ' + number + ' 轮，中文回复 ' + Array.from(content).length + ' 字符')
   return content
 }
+async function verifyDraft() {
+  const { suggestionFixture, telegramFixture } = await import('./suggestion-fixture.mjs')
+  const letter = '我今天学会了第一句日语，明天想继续练。'
+  const original = '想和你去图书馆。'
+  const { connect, recorded } = await telegramFixture(app, url + '/v1', letter)
+  const click = (name) => button(name).click()
+  const draft = () => page.getByLabel('回复内容', { exact: true })
+  const { m, review, suggestion, output, apply, select, idle, caret } = suggestionFixture({
+    app,
+    page,
+    q,
+    click,
+    visible,
+    draft,
+  })
+  const before = await m.read()
+  await connect(page)
+  await click('社交消息')
+  await m.opened(letter)
+  await draft().fill(original)
+  await select(0, original.length)
+  await page.getByLabel('拟稿模型').selectOption('service')
+  await page.getByLabel('拟稿方式').selectOption('short')
+  await click('角色拟稿')
+  await visible(review)
+  const announced = await review.locator('.social-review').textContent()
+  assert.doesNotMatch(announced, /小林|图书馆|喜欢的季节|学习编程/)
+  assert.equal((await recorded()).models, 0)
+  await click('确认发给模型')
+  await suggestion.waitFor({ timeout: 90000 })
+  const generated = await suggestion.inputValue()
+  assert.match(generated, /\p{Script=Han}/u)
+  assert.equal(await output.textContent(), generated)
+  assert.equal(await draft().inputValue(), original)
+  await apply.click()
+  await idle()
+  await caret(generated.length)
+  assert.equal(await draft().inputValue(), generated)
+  await click('撤销采用')
+  await caret(0, original.length)
+  assert.equal(await draft().inputValue(), original)
+  const f = await recorded()
+  assert.equal(f.models, 1)
+  assert.equal(f.outbound, 0)
+  assert.deepEqual(f.sent, [])
+  assert.deepEqual(f.requests[0], [
+    { role: 'system', content: announced.slice('角色与要求\n'.length).split('\n\n对方\n')[0] },
+    { role: 'user', content: letter },
+  ])
+  assert.deepEqual((await m.read()).lines, before.lines)
+  console.log(
+    '通过 · 本机 Qwen 对模拟收信生成 ' +
+      Array.from(generated).length +
+      ' 字符，核对正文一致，原稿未进入模型，采用与撤销没有触发投递',
+  )
+}
 async function cleanup() {
   try {
     if (app) await app.close()
@@ -234,6 +290,7 @@ async function verify() {
   assert.equal(await q('.model').innerText(), model)
   assert.equal(await q('.theirs .body').first().innerText(), first)
   await send('请用一句中文描述你喜欢的季节。', 3)
+  await verifyDraft()
   assert.equal(errors.length, 0)
   assert.ok((logs.match(/\/v1\/chat\/completions/g) || []).length >= 4)
   console.log(

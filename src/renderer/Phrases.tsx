@@ -19,7 +19,9 @@ const PhraseList = lazy(() => import('./PhraseList'))
 export type DialDraft = {
   read: () => DraftRange | undefined
   insert: (before: DraftRange, text: string) => string | undefined
-  focus: () => void
+  adopt: (before: DraftRange, text: string, where: DraftRange) => string | undefined
+  undoSuggestion: () => void
+  focus: (selection?: DraftRange) => void
 }
 type Props = {
   dialDraft?: RefObject<DialDraft | null>
@@ -29,16 +31,17 @@ type Props = {
   value: string
   write: (text: string) => void
   disabled?: boolean
+  canUndoSuggestion?: (canUndo: boolean) => void
 }
 export function PhraseButton(props: Props) {
   const { s } = useApp()
   return <Trigger {...props} key={JSON.stringify([props.scope, s.person, props.target])} />
 }
 
-function Trigger({ scope, input, value, write, disabled, dialDraft }: Props) {
+function Trigger({ scope, input, value, write, disabled, dialDraft, canUndoSuggestion }: Props) {
   const [range, select] = useState<DraftRange>()
   const pending = useRef<DraftRange | undefined>(undefined)
-  const undo = useRef<{ before: DraftRange; after: string } | undefined>(undefined)
+  const undo = useRef<{ before: DraftRange; after: string; suggestion?: boolean } | undefined>(undefined)
   function read() {
     const el = input.current
     if (el && !disabled && !el.disabled && !range && el.value === value)
@@ -47,15 +50,29 @@ function Trigger({ scope, input, value, write, disabled, dialDraft }: Props) {
   function show() {
     select(read())
   }
+  function insert(before: DraftRange, text: string, where: DraftRange, suggestion: boolean) {
+    if (where.value !== before.value || read()?.value !== before.value) return '草稿已变化，请重新打开。'
+    const next = insertText(where, text, scope === 'reply' ? socialLimit : 100000)
+    if (next.error !== undefined) return next.error
+    undo.current = { before, after: next.value, suggestion }
+    put(next, true)
+  }
+  function revert() {
+    if (!undo.current || read()?.value !== undo.current.after) return
+    put(undo.current.before)
+    undo.current = undefined
+    canUndoSuggestion?.(false)
+  }
   useImperativeHandle(dialDraft, () => ({
     read,
-    focus: () => input.current?.focus({ preventScroll: true }),
-    insert(before, text) {
-      if (read()?.value !== before.value) return '草稿已变化，请重新打开常用语。'
-      const next = insertText(before, text, scope === 'reply' ? socialLimit : 100000)
-      if (next.error !== undefined) return next.error
-      undo.current = { before, after: next.value }
-      put(next, true)
+    focus: (selection) => {
+      if (selection) restoreSelection(selection)
+      else input.current?.focus({ preventScroll: true })
+    },
+    insert: (before, text) => insert(before, text, before, false),
+    adopt: (before, text, where) => insert(before, text, where, true),
+    undoSuggestion() {
+      if (undo.current?.suggestion) revert()
     },
   }))
   function put(next: DraftRange, closingDial = false) {
@@ -80,8 +97,13 @@ function Trigger({ scope, input, value, write, disabled, dialDraft }: Props) {
     pending.current = undefined
     if (!range && next) restoreSelection(next)
   })
-  useEffect(() => {
+  // A parent may fill an empty draft during its layout effect. Discard old
+  // undo state before that write, never from the previous passive effect.
+  useLayoutEffect(() => {
     if (undo.current?.after !== value) undo.current = undefined
+    canUndoSuggestion?.(!!undo.current?.suggestion)
+  })
+  useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (
         disabled ||
@@ -100,8 +122,7 @@ function Trigger({ scope, input, value, write, disabled, dialDraft }: Props) {
         show()
       } else if (e.key.toLowerCase() === 'z' && undo.current && undo.current.after === value) {
         e.preventDefault()
-        put(undo.current.before)
-        undo.current = undefined
+        revert()
       }
     }
     document.addEventListener('keydown', key)

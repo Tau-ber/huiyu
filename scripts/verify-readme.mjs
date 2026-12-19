@@ -3,6 +3,7 @@
 import assert from 'node:assert/strict'
 import { offlineWindow } from './offline-window.mjs'
 import { mailFixture } from './mail-fixture.mjs'
+import { suggestionFixture } from './suggestion-fixture.mjs'
 
 await offlineWindow('readme', async (ctx) => {
   const { q, visible, click, openDemo, draft, inspect } = ctx
@@ -76,8 +77,24 @@ await offlineWindow('readme', async (ctx) => {
   await draft().press('ControlOrMeta+z')
   assert.equal(await draft().inputValue(), start)
   assert.deepEqual(await draft().evaluate((el) => [el.selectionStart, el.selectionEnd]), [3, 6])
+  const compare = suggestionFixture(ctx)
+  await compare.compare('ask')
+  await visible(compare.dialog)
+  assert.equal(await compare.original.textContent(), start)
+  assert.equal(await compare.original.locator('mark').innerText(), '先等等')
+  assert.equal(await compare.method.innerText(), '替换选区')
+  const expected = '小禾，你最想在哪个场景用上日语？'
+  assert.equal(await compare.output.textContent(), expected)
+  assert.equal(await draft().inputValue(), start)
+  await click('采用到草稿')
+  await compare.idle()
+  await compare.caret(expected.length)
+  assert.equal(await draft().inputValue(), expected)
+  await click('撤销采用')
+  await compare.caret(3, 6)
+  assert.equal(await draft().inputValue(), start)
   assert.deepEqual((await inspect()).letters, letters)
   assert.equal(await q('dialog[aria-label="确认回复对象和内容"]').count(), 0)
   await ctx.close()
-  console.log('通过 · README 三平台模拟、按日语选信、搜索回复、替换与撤销，未投递消息或连接网络')
+  console.log('通过 · README 三平台模拟、搜索回复、拟稿对照、两次替换和撤销，未投递消息或连接网络')
 })

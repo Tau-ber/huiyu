@@ -1,7 +1,16 @@
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import type { Action, Device } from '../device'
-import { mailItems, mailChoices, sameMail, type MailFilter, type MailItem } from '../shared/mail-dial'
+import {
+  mailItems,
+  mailChoices,
+  sameMail,
+  sameReply,
+  replyRecipient,
+  type MailFilter,
+  type MailItem,
+} from '../shared/mail-dial'
+import { draftPreview } from '../shared/reply-suggestion'
 import { MailDial, Mark } from './MailDial'
 import { QRCodeSVG } from 'qrcode.react'
 import {
@@ -14,11 +23,14 @@ import {
   QrCode,
   Trash,
   PencilSimpleLine,
+  ArrowCounterClockwise,
   CheckCircle,
   MagnifyingGlass,
 } from '@phosphor-icons/react'
 import {
   botName,
+  draftTones,
+  type DraftTone,
   socialCount,
   socialLimit,
   sampleActors,
@@ -39,6 +51,7 @@ import { Health, Replacement } from './Health'
 import { Quiet } from './Quiet'
 import { PhraseButton, type DialDraft } from './Phrases'
 import { ReplyDial, type ReplyControls, type ReplyInput } from './ReplyDial'
+import { ReplySuggestion, type DraftRequest, type DraftOffer } from './ReplySuggestion'
 import type { Destination } from '../shared/reminder'
 import { defaults, expired, nextPending, resultList, type Filters } from '../shared/inbox'
 import { InboxList, ThreadActions, Deadline, useNow } from './Inbox'
@@ -829,7 +842,15 @@ function ReadLetter({
   const { s } = useApp()
   const who = s.people.find((a) => a.id === s.person)!
   const service = s.services.find((a) => a.id === s.service)!
-  const [review, setReview] = useState<SocialResult['review']>()
+  const [review, setReview] = useState<SocialResult['review'] & { request?: DraftRequest }>()
+  const [tone, chooseTone] = useState<DraftTone>('natural')
+  const [offer, show] = useState<DraftOffer>()
+  const [warning, warn] = useState('')
+  const phraseInput = useRef<ReplyInput>(null)
+  const compareInput = useRef<ReplyInput>(null)
+  const restore = useRef<DraftRequest['before'] | undefined>(undefined)
+  const command = useRef<symbol | undefined>(undefined)
+  const [canUndo, setCanUndo] = useState(false)
   const [history, lookBack] = useState(false)
   const [local, offline] = useState(true)
   const [simulateUnknown, simulate] = useState(false)
@@ -839,6 +860,33 @@ function ReadLetter({
   const [remove, ask] = useState(false)
   const [busy, wait] = useState(false)
   const enabled = m.state === 'pending' && !expired(m, now)
+  const profile = JSON.stringify([s.person, s.room, s.service, s.mode])
+  const valid =
+    offer &&
+    offer.profile === profile &&
+    draft === offer.before.value &&
+    sameReply(offer.letter, m, Date.now())
+  useImperativeHandle(replyControl, () => (action) => {
+    if (offer) {
+      if (valid) compareInput.current?.(action)
+      return true
+    }
+    if (busy || command.current) return true
+    return phraseInput.current?.(action) ?? false
+  })
+  useLayoutEffect(() => {
+    if (offer && !valid) {
+      show(undefined)
+      warn('原信、角色或草稿已变化，未采用拟稿。')
+      return
+    }
+    if (!offer && !busy && !m.working && restore.current) {
+      const before = restore.current
+      restore.current = undefined
+      if (!document.hidden && document.querySelectorAll('dialog[open]').length === 1)
+        editor.current?.focus(before)
+    }
+  }, [offer, valid, busy, m.working, review])
   useLayoutEffect(() => {
     // Chromium starts an existing textarea at offset zero after a letter
     // remount. Continue at the end until the user chooses a different range.
@@ -869,20 +917,63 @@ function ReadLetter({
   const address = m.group ? '群聊 · ' + m.peer : m.author === m.peer ? '私聊' : '私聊 · ' + m.peer
   const offlineOnly = m.demo || s.service === 'demo'
   const cancel = () => {
+    command.current = undefined
+    wait(false)
+    restore.current = review?.request?.before
     setReview(undefined)
     void act({ op: 'cancel', id: m.id })
   }
-  async function execute(c: SocialCommand) {
-    if (busy) return
+  async function execute(c: SocialCommand, request?: DraftRequest) {
+    if (busy || command.current || offer) return
+    const job = Symbol()
+    command.current = job
+    warn('')
     wait(true)
     const r = await act(c)
+    if (command.current !== job) return
+    command.current = undefined
     wait(false)
-    if (r?.review) setReview(r.review)
-    if (r?.draft !== undefined) setDraft(r.draft)
-    if (r?.inbox.letters.find((l) => l.id === m.id)?.state === 'sent') setDraft('')
+    if (r?.review) setReview({ ...r.review, request })
+    const latest = r?.inbox.letters.find((l) => l.id === m.id)
+    if (r?.draft !== undefined && request && review) {
+      if (!sameReply(request.letter, latest, Date.now())) {
+        warn('原信已变化，未采用拟稿。')
+        return
+      }
+      show({ ...request, suggestion: r.draft.replace(/\r\n?/g, '\n'), source: review.title })
+    }
+    if (latest?.state === 'sent') setDraft('')
   }
-  useEffect(
+  function startDraft() {
+    const before = editor.current?.read()
+    if (!before || !sameReply(m, m, Date.now())) return
+    void execute(
+      { op: 'draft', id: m.id, local: offlineOnly || local, history, tone },
+      { before, letter: m, profile, tone, name: who.name },
+    )
+  }
+  // Empty replies keep their one-step workflow. A space or newline counts as
+  // existing text. Oversized results must be shortened explicitly in the editor.
+  const quick =
+    valid && !offer.before.value && !draftPreview(offer.before, offer.suggestion, 'replace').issue
+  const [compareEmpty, compare] = useState(false)
+  useLayoutEffect(() => {
+    if (!offer) return compare(false)
+    if (!quick || compareEmpty) return
+    if (
+      !editor.current ||
+      document.hidden ||
+      document.querySelectorAll('dialog[open]').length !== 1 ||
+      editor.current.adopt(offer.before, offer.suggestion, offer.before)
+    ) {
+      compare(true)
+      return
+    }
+    show(undefined)
+  }, [offer, quick, compareEmpty])
+  useLayoutEffect(
     () => () => {
+      command.current = undefined
       void window.companion.social({ op: 'cancel', id: m.id }).catch(() => {})
     },
     [m.id],
@@ -940,6 +1031,7 @@ function ReadLetter({
               <PhraseButton
                 scope="reply"
                 dialDraft={editor}
+                canUndoSuggestion={setCanUndo}
                 target={m.id}
                 input={input}
                 value={draft}
@@ -948,35 +1040,55 @@ function ReadLetter({
               />
               <ReplyDial
                 device={device}
-                replyControl={replyControl}
+                replyControl={phraseInput}
                 readInbox={readInbox}
                 editor={editor}
                 input={input}
                 letter={m}
-                disabled={busy || !!m.working || !!review || remove}
+                disabled={busy || !!m.working || !!review || !!offer || remove}
               />
               {m.working ? (
                 <button className="outline danger" onClick={cancel}>
                   停止拟稿
                 </button>
               ) : (
-                <button
-                  className="outline"
-                  disabled={busy}
-                  onClick={() => execute({ op: 'draft', id: m.id, local: offlineOnly || local, history })}
-                >
+                <button className="outline" disabled={busy} onClick={startDraft}>
                   <PencilSimpleLine />
                   角色拟稿
                 </button>
               )}
             </div>
-            {!m.group && (
-              <label className="check">
-                <input type="checkbox" checked={history} onChange={(e) => lookBack(e.target.checked)} />
-                拟稿时带入与此人的最近 3 轮已回复消息
-              </label>
+            <div className="row wrap draft-choice">
+              <select
+                aria-label="拟稿方式"
+                value={tone}
+                disabled={busy || m.working}
+                onChange={(e) => chooseTone(e.target.value as DraftTone)}
+              >
+                {Object.entries(draftTones).map(([id, label]) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              {!m.group && (
+                <label className="check">
+                  <input
+                    type="checkbox"
+                    disabled={busy || m.working}
+                    checked={history}
+                    onChange={(e) => lookBack(e.target.checked)}
+                  />
+                  拟稿时带入与此人的最近 3 轮已回复消息
+                </label>
+              )}
+            </div>
+            <small>拟稿使用角色人设和来信，不带入手写草稿、桌面私聊、长期记忆或相处偏好。</small>
+            {warning && (
+              <small className="error" role="alert">
+                {warning}
+              </small>
             )}
-            <small>拟稿使用当前角色的人设和来信，不带入桌面私聊、长期记忆或相处偏好。</small>
             <textarea
               ref={input}
               aria-label="回复内容"
@@ -986,10 +1098,20 @@ function ReadLetter({
               disabled={busy || m.working}
               onChange={(e) => setDraft(e.target.value)}
             />
-            <div className="row spread">
+            <div className="row spread wrap reply-actions">
               <small className={draft.length > socialLimit ? 'error' : ''}>
                 {draft.length} / {socialLimit}
               </small>
+              {canUndo && (
+                <button
+                  className="undo-suggestion"
+                  disabled={busy || m.working}
+                  onClick={() => editor.current?.undoSuggestion()}
+                >
+                  <ArrowCounterClockwise />
+                  撤销采用
+                </button>
+              )}
               {m.demo && (
                 <label className="check mock-unknown">
                   <input
@@ -1032,9 +1154,33 @@ function ReadLetter({
             : '原连接已失效。请重新连接并等待新的消息。'}
         </small>
       )}
+      {offer &&
+        valid &&
+        (!quick || compareEmpty) &&
+        createPortal(
+          <ReplySuggestion
+            offer={offer}
+            device={device}
+            replyControl={compareInput}
+            readInbox={readInbox}
+            editor={editor}
+            close={(keep) => {
+              if (keep) restore.current = offer.before
+              show(undefined)
+            }}
+          />,
+          document.body,
+        )}
       {review && enabled && (
         <Modal title={send ? '确认回复对象和内容' : '核对拟稿范围'} close={cancel}>
           <strong>{review.title}</strong>
+          {review.request && (
+            <small className="social-notes">
+              {review.request.name} · {draftTones[review.request.tone]}
+              <br />
+              {replyRecipient(review.request.letter)}
+            </small>
+          )}
           <Deadline m={m} now={now} />
           {send && (
             <div className="review-peer">
@@ -1045,7 +1191,7 @@ function ReadLetter({
           <p className="social-review">{review.body}</p>
           <small className="social-notes">
             {review.detail}
-            {!send && draft ? ' 新草稿将替换输入框的文字。' : ''}
+            {!send && draft ? ' 手写草稿不会发给模型。生成后可对照再采用。' : ''}
           </small>
           <div className="row end">
             <button autoFocus onClick={cancel}>
@@ -1056,7 +1202,7 @@ function ReadLetter({
               disabled={busy}
               onClick={() => {
                 setReview(undefined)
-                void execute({ op: 'confirm', token: review.token, id: m.id })
+                void execute({ op: 'confirm', token: review.token, id: m.id }, review.request)
               }}
             >
               {send
