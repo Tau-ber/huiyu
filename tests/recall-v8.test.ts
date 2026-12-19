@@ -32,6 +32,25 @@ test('称呼和置顶可独立按需，置顶的称呼按两者中较窄的范�
   assert.deepEqual(pick(rows, '怎么称呼我？'), [2])
   assert.ok(decisions(rows, on, '怎么称呼我', '已暂停', guessCategory).every((row) => !row.included))
 })
+
+test('明确询问时，已停用的置顶称呼和事实不占用同类有效项的召回名额', () => {
+  const settings = { ...on, maxRecall: 1 }
+  for (const [query, first, second] of [
+    ['我叫什么？', '叫我流云', '叫我青竹'],
+    ['我想学什么？', '我想学陶艺', '我想学木雕'],
+  ]) {
+    const rows = facts(first, second)
+    rows[0].pinned = true
+    rows[0].updated = 100
+    assert.deepEqual(pick(rows, query, settings), [1], query)
+
+    rows[0].enabled = false
+    assert.deepEqual(pick(rows, query, settings), [2], query)
+    const preview = decisions(rows, settings, query, '', guessCategory)
+    assert.equal(preview.find((row) => row.memory.id === '1')?.reason, '已停用', query)
+  }
+})
+
 test('提及同名对象、否定、引用、翻译、起名和询问本人的称呼分开处理', () => {
   const rows = facts('叫我橙子')
   for (const query of [
