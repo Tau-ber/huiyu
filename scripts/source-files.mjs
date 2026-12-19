@@ -4,6 +4,7 @@ export const directories = ['src', 'scripts', 'tests', 'build', 'public', 'docs'
 export const files = [
   'package.json',
   'package-lock.json',
+  'AGENTS.md',
   'README.md',
   'STATUS.md',
   '.prettierrc',
