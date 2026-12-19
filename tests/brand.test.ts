@@ -51,6 +51,43 @@ test('洄语的界面名称、打包文件与脚本共用一个版本，旧版�
   assert.throws(() => binaryFor('0.25.0', 'unsupported'))
 })
 
+test('多平台发布命名兼容 0.24、0.25 和后续主版本，拒绝无效目标和版本', () => {
+  const archiveTargets = ['darwin-arm64', 'win32-x64', 'source']
+  assert.equal(archiveName('0.25.0', 'darwin-arm64'), 'Huiyu-0.25.0-darwin-arm64.zip')
+  assert.equal(archiveName('0.25.0', 'source'), 'Huiyu-0.25.0-source.zip')
+
+  for (const [version, name, prefix] of [
+    ['0.24.99', 'SU7 Companion', 'SU7-Companion'],
+    ['0.25.1', 'Huiyu', 'Huiyu'],
+    ['2.0.0', 'Huiyu', 'Huiyu'],
+  ] as const) {
+    for (const target of archiveTargets) {
+      assert.equal(archiveName(version, target), `${prefix}-${version}-${target}.zip`)
+    }
+    assert.equal(binaryFor(version, 'win32'), `${name}-win32-x64/${name}.exe`, version)
+    assert.equal(
+      binaryFor(version, 'darwin'),
+      `${name}-darwin-arm64/${name}.app/Contents/MacOS/${name}`,
+      version,
+    )
+  }
+
+  for (const target of ['darwin-x64', 'win32-arm64', 'win32', 'source.zip']) {
+    assert.throws(() => archiveName('0.25.1', target), /打包目标无效/, target)
+  }
+  for (const target of archiveTargets) {
+    assert.throws(() => binaryFor('0.25.1', target), /成品验收需要/, target)
+  }
+  for (const version of ['0.24', 'v0.25.0', '0.25.0-rc.1', '2.0.0/../0.24.0']) {
+    for (const target of archiveTargets) {
+      assert.throws(() => archiveName(version, target), /版本号无效/, `${version} ${target}`)
+    }
+    for (const platform of ['darwin', 'win32']) {
+      assert.throws(() => binaryFor(version, platform), /版本号无效/, `${version} ${platform}`)
+    }
+  }
+})
+
 test('改名后，启动阶段继续使用原钥匙串名称和资料目录，成品忽略开发环境的测试路径', () => {
   for (const packaged of [true, false]) {
     const f = fixture(packaged)

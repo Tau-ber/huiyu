@@ -1,5 +1,20 @@
 # 洄语 Huiyu 开发状态
 
+## 部门协作与首轮回归
+
+[六个部门](docs/TEAM.md)各自在独立工作树提交。以下 6 份候选共新增 7 个回归用例，均已通过本机 Qwen 3.5 9B 与 DeepSeek 官方云端的独立验收。各分支推送后已回读 GitHub 提交号。总监的协作工具和集成提交按同一规则单独验收。
+
+| 部门 | 新覆盖的场景 | 提交 |
+| --- | --- | --- |
+| 01 · 产品与交互 | 拟稿的组合字符、换行与光标 | [ab44e71](https://github.com/Tau-ber/huiyu/commit/ab44e71db9277eed9b97b132cf420827c0232636) |
+| 02 · 角色记忆与模型 | 停用的记忆与可用召回名额 | [29af977](https://github.com/Tau-ber/huiyu/commit/29af97743480132b0aebe737dedc36d6b4eaad72) |
+| 03 · 社交平台接入 | QQ 临期边界及三平台同屏计数 | [509b5bb](https://github.com/Tau-ber/huiyu/commit/509b5bb6ded9d3b3107a4615ae98ee99acba382d) |
+| 04 · SU7 设备与输入 | 模拟按键与旋钮在序号回卷漏帧后的重新配对 | [a23e72e](https://github.com/Tau-ber/huiyu/commit/a23e72e1e75e1b2ce5d53bb4de5cbc9270f1ab90) |
+| 05 · 本地数据与迁移 | 短语导入分用途查重与容量 | [104c76d](https://github.com/Tau-ber/huiyu/commit/104c76d8f2d0446aa331fdf018e854c8170b01df) |
+| 06 · 质量与发布 | 新旧版本的安装包、源码包和程序名称 | [10dbf23](https://github.com/Tau-ber/huiyu/commit/10dbf23e80e8a80a5866f46d6b99b4eaa9c5e204) |
+
+本轮维持客户端 v0.27.0 的功能和安装包。新增的是合成数据和模拟输入测试，Windows、实体键盘和真实机器人联调仍按[验收记录](docs/VALIDATION.md)跟进。
+
 ## v0.27.0
 
 回复框已有文字时，点「角色拟稿」会先打开[对照拟稿](docs/REPLY-SUGGESTION.md)。可以编辑建议，预览替换选区、插入光标处、接到末尾或替换全文后的结果。采用后能用按钮或快捷键撤销，恢复原文和选区。要发给对方还需单独核对并确认。

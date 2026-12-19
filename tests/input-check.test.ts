@@ -232,6 +232,44 @@ test('序号跳变放弃未完成的配对，已有结果保留，下一次完�
   assert.deepEqual(checkProgress(s), { done: 2, next: 2, ignored: 0 })
 })
 
+test('回卷漏帧后收到按住重报，按键和旋钮均须重新配对，已核对项保留', () => {
+  const d = new Reports()
+  let s = toggleGuide(startCheck())
+  const push = (n: number, key: number, value: number) => {
+    s = checkSignal(s, d.read(0, report(n, key === 0 ? 2 : 1, key, value)))
+  }
+  push(0xfffffffc, 1, 1)
+  push(0xfffffffd, 1, 0)
+  push(0xfffffffe, 2, 1)
+  push(0xffffffff, 0, 1)
+  assert.deepEqual(checkProgress(s), { done: 1, next: 1, ignored: 0 })
+
+  push(1, 2, 1) // 跳过序号 0，重报虽被忽略，间隔仍须生效。
+  assert.equal(s.issue, 'gap')
+  assert.equal(s.ignored.held, 1)
+  assert.equal(s.spots[1].phase, 'prior')
+  assert.equal(s.spots[10].phase, 'prior')
+  push(2, 0, 0)
+  push(3, 2, 0)
+  assert.deepEqual(d.pressedKeys(), [])
+  assert.deepEqual(s.spots[1], { count: 0, phase: 'idle' })
+  assert.deepEqual(s.spots[10], { count: 0, phase: 'idle' })
+  assert.equal(s.spots[0].count, 1)
+  assert.equal(s.guide?.passed[0], true)
+  assert.deepEqual(checkProgress(s), { done: 1, next: 1, ignored: 1 })
+
+  push(4, 2, 1)
+  push(5, 2, 0)
+  assert.deepEqual(checkProgress(s), { done: 2, next: 2, ignored: 1 })
+  for (let i = 2; i < 10; i++) s = postpone(s)
+  push(6, 0, 1)
+  push(7, 0, 0)
+  assert.equal(s.spots[1].count, 1)
+  assert.equal(s.spots[10].count, 1)
+  assert.equal(s.gaps, 1)
+  assert.deepEqual(checkProgress(s), { done: 3, next: 11, ignored: 1 })
+})
+
 test('所有 256 个键号、256 个取值和 4 类事件逐一核对，含非法长度与头部，不污染有效序号', () => {
   let recognized = 0
   for (const kind of [0, 1, 2, 3])

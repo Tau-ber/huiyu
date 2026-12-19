@@ -55,3 +55,26 @@ test('只按本机已有条数计算各自余量，预览和重复条目均不�
   assert.deepEqual(assessTransfer([], incoming).free, { chat: phraseLimit, reply: phraseLimit })
   assert.deepEqual(assessTransfer(existing, []), { conflicts: [], free: { chat: 0, reply: 1 } })
 })
+
+test('聊天仅余一条、回复已满时，交错的候选仍按原顺序分用途查重且不改动输入', () => {
+  const existing = [
+    ...Array.from({ length: phraseLimit - 1 }, (_, i) => row(`Chat${i}`, `聊天正文${i}`)),
+    ...Array.from({ length: phraseLimit }, (_, i) => row(`Reply${i}`, `回复正文${i}`, 'reply')),
+  ]
+  const incoming = [
+    row('　ＣＨＡＴ０ ', '回复正文0'),
+    row('　ＣＨＡＴ０ ', '回复正文0', 'reply'),
+    row('Reply0', '新正文'),
+    row('Reply0', '新正文', 'reply'),
+    { ...row('问候', '早上好', 'reply'), pinned: true },
+    row('问候', '早上好'),
+    row('另一标题', '新正文'),
+    row(' 问候 ', '晚上好', 'reply'),
+  ]
+  const before = structuredClone({ existing, incoming })
+  assert.deepEqual(assessTransfer(existing, incoming), {
+    conflicts: ['title', 'text', null, 'title', null, null, 'text', 'title'],
+    free: { chat: 1, reply: 0 },
+  })
+  assert.deepEqual({ existing, incoming }, before)
+})

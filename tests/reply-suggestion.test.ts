@@ -56,6 +56,38 @@ test('按实际输入框长度计算换行和表情，过长、空白、破损�
     assert.ok(draftPreview(before, value, 'replace').issue)
 })
 
+test('仅余两个 UTF-16 单元时，组合字符可插入，追加补换行会超限，原选区仍可替换', () => {
+  const tail = '鱼'.repeat(socialLimit - 4)
+  const value = '甲乙' + tail
+  const before = Object.freeze(range(value, 1, 2))
+  const combined = 'e\u0301'
+
+  const insert = draftPreview(range(value, 1), combined, 'range')
+  assert.equal(insert.length, socialLimit)
+  assert.equal(insert.issue, undefined)
+  assert.deepEqual(
+    insertText(insert.range, insert.addition, socialLimit),
+    range('甲' + combined + '乙' + tail, 3),
+  )
+
+  const append = draftPreview(before, combined, 'append')
+  assert.deepEqual(append.range, range(value))
+  assert.equal(append.addition, '\n' + combined)
+  assert.equal(append.length, socialLimit + 1)
+  assert.match(append.issue!, /超出 1 字/)
+  assert.match(insertText(append.range, append.addition, socialLimit).error!, /超过/)
+
+  const replace = draftPreview(before, '\r\n' + combined, 'range')
+  assert.deepEqual(replace.range, range(value, 1, 2))
+  assert.equal(replace.length, socialLimit)
+  assert.equal(replace.issue, undefined)
+  assert.deepEqual(
+    insertText(replace.range, replace.addition, socialLimit),
+    range('甲\n' + combined + tail, 4),
+  )
+  assert.deepEqual(before, range(value, 1, 2))
+})
+
 test('本地示例覆盖三平台与未知来信，区分四种方式和预设角色，不复述未识别的私信', () => {
   for (const example of ['加班', '日语', '.sort()', '明天方便吗', '其他']) {
     const messages = Object.keys(draftTones).map((tone) =>
