@@ -85,9 +85,8 @@ function unavailableReason(m: Letter, now: number) {
 }
 
 function Status({ m, now, draft }: { m: Letter; now: number; draft?: string }) {
-  const save = useReviewSaves().jobs.status(m)
-  if (m.state === 'unknown')
-    return <small className="urgent">{save === 'failed' ? '保存失败' : save ? '保存中' : '待核实'}</small>
+  const { jobs } = useReviewSaves()
+  if (m.state === 'unknown') return <small className="urgent">{jobs.label(m)}</small>
   if (m.state === 'sending') return <small>发送中</small>
   if (m.state === 'sent') return <small>{m.demo ? '已模拟' : '已受理'}</small>
   if (m.state === 'reviewed') return <small>已核实</small>
@@ -259,7 +258,7 @@ export function InboxList({
               <small className="clip">
                 <span className={'mail-dot ' + m.platform} />
                 {botName[m.platform]}
-                {m.group ? ' 群聊' : ''}
+                {m.group ? ' 群聊' : ' 私聊'}
                 {m.demo ? ' 模拟' : ''}
                 {m.thread ? ' · ' + m.thread : ''} · {m.text}
               </small>
@@ -472,7 +471,7 @@ function RemovalDialog({ box, readInbox, close, letters, single, matches, commit
               {botName[m.platform]} · {m.author}
             </strong>
             <small>
-              {m.group ? ' 群聊 ' : ''}
+              {m.group ? ' 群聊 ' : ' 私聊 '}
               {m.demo ? ' 模拟 ' : ''}
               {m.state === 'reviewed' && m.outcome
                 ? '本机核实 · ' + reviewOutcomes[m.outcome]

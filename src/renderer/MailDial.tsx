@@ -48,6 +48,7 @@ export function Mark({ p }: { p: Platform }) {
 
 type Props = {
   items: MailItem[]
+  reviewLabel(id: string): string
   initial?: string
   now: number
   device: Device
@@ -65,7 +66,6 @@ const tags = Object.keys(mailTags) as (keyof typeof mailTags)[]
 const changed = '这封来信已不在当前清单，请重新选择。'
 
 function hint(item: MailItem, now: number) {
-  if (item.unknown) return '待核实'
   if (item.soon) return remaining(item.expiresAt! - now)
   if (item.draft) return '有草稿'
   return stamp.format(item.at)
@@ -75,7 +75,13 @@ function excerpt(item: MailItem) {
   // The full text stays searchable and available in the preview, including
   // the end of an 8,192-character message. Keep listbox names short.
   const text = Array.from(item.text.slice(0, 96)).slice(0, 48).join('').replace(/\s+/gu, ' ')
-  return [botName[item.platform], item.demo && '模拟', item.group && item.peer, text]
+  return [
+    botName[item.platform],
+    item.group ? '群聊' : '私聊',
+    item.demo && '模拟',
+    item.group && item.peer,
+    text,
+  ]
     .filter(Boolean)
     .join(' · ')
 }
@@ -83,6 +89,7 @@ function excerpt(item: MailItem) {
 export function MailDial({
   initial,
   items,
+  reviewLabel,
   now,
   control,
   device,
@@ -342,7 +349,7 @@ export function MailDial({
                     <span className="row">
                       <strong className="clip grow">{item.author}</strong>
                       <small className={item.soon || item.unknown ? 'attention' : ''}>
-                        {hint(item, now)}
+                        {item.unknown ? reviewLabel(item.id) : hint(item, now)}
                       </small>
                     </span>
                     <small className="clip">{excerpt(item)}</small>
@@ -379,8 +386,8 @@ export function MailDial({
                     <small className={active.unknown || active.soon ? 'attention' : ''}>
                       {active.unknown
                         ? active.demo
-                          ? '模拟无回执 · 待核实'
-                          : '回执待核实，请先查看原平台'
+                          ? '模拟无回执 · ' + reviewLabel(active.id)
+                          : reviewLabel(active.id) + ' · 请先查看原平台'
                         : active.expiresAt !== undefined
                           ? '回复时间' + remaining(active.expiresAt - now)
                           : '待回复'}

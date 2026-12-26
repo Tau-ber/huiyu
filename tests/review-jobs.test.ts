@@ -22,6 +22,7 @@ test('两平台可以分别提交，入口优先未保存项，全在保存仍�
   const jobs = new ReviewJobs()
   const both = [a, b]
   assert.equal(jobs.first(both), a)
+  assert.equal(jobs.label(a), '待核实')
   const finishA = jobs.begin(a, 'seen')!
   assert.equal(jobs.begin(a, 'missing'), undefined)
   assert.equal(jobs.first(both), b)
@@ -41,6 +42,9 @@ test('一次失败只属于本次尝试，重试后旧回包不能撤销新的�
   const other = jobs.begin(b, 'missing')!
   first(false)
   assert.equal(jobs.status(a), 'failed')
+  assert.equal(jobs.label(a), '保存失败')
+  assert.equal(jobs.label(b), '保存中')
+  assert.equal(jobs.label({ ...a, attemptedAt: 3 }), '待核实')
   assert.equal(jobs.first([b, a]), a)
   assert.equal(jobs.status({ ...a, attemptedAt: 3 }), undefined)
   assert.equal(jobs.status({ ...a, platform: 'qq' }), undefined)

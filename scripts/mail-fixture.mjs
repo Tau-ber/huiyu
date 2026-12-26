@@ -176,6 +176,7 @@ export async function inboxReadGate({ app, page }) {
       next: null,
       ops: [],
       calls: [],
+      clears: [],
       reviews: new Map(),
       completed: [],
       delayed: [],
@@ -194,6 +195,7 @@ export async function inboxReadGate({ app, page }) {
     }
     ipcMain._invokeHandlers.set(channel, async (event, c) => {
       gate.ops.push(c.op)
+      if (c.op === 'clearDone') gate.clears.push({ ids: [...c.ids], version: c.version })
       // In-memory identifiers only. Never record credentials, tokens or text.
       if (['draft', 'confirm', 'reply', 'reviewReply', 'demoDrop', 'demo'].includes(c.op))
         gate.calls.push({ op: c.op, id: c.id, platform: c.platform, replace: c.replaceIds })
@@ -382,6 +384,7 @@ export async function inboxReadGate({ app, page }) {
     closedLetters,
     heldBadge,
     calls,
+    clears: () => app.evaluate(() => globalThis.mailTest.clears),
     delayed,
     pauseReview,
     completed,

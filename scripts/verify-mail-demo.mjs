@@ -8,17 +8,19 @@ import { offlineWindow } from './offline-window.mjs'
 import { quietStatus } from './quiet-electron.mjs'
 import { inboxReadGate, setMailTime, wakeAndWait } from './mail-fixture.mjs'
 import { suggestionFixture } from './suggestion-fixture.mjs'
+import { twinChecks } from './twin-checks.mjs'
 import { saveTour } from './mail-demo-report.mjs'
 
 const options = process.argv.slice(2)
 assert.ok(
   new Set(options).size === options.length &&
     options.filter((x) =>
-      ['--expiry', '--reconnect', '--quiet', '--relay', '--inflight', '--pair'].includes(x),
+      ['--expiry', '--reconnect', '--quiet', '--relay', '--inflight', '--pair', '--twins'].includes(x),
     ).length <= 1 &&
     options.every(
       (arg, i) =>
         arg === '--report' ||
+        arg === '--twins' ||
         arg === '--pair' ||
         arg === '--inflight' ||
         arg === '--relay' ||
@@ -27,7 +29,7 @@ assert.ok(
         arg === '--reconnect' ||
         (i === 0 && arg === '--packaged'),
     ),
-  '用法 node scripts/verify-mail-demo.mjs [--packaged] [--report] [--reconnect | --expiry | --quiet | --relay | --inflight | --pair]',
+  '用法 node scripts/verify-mail-demo.mjs [--packaged] [--report] [--reconnect | --expiry | --quiet | --relay | --inflight | --pair | --twins]',
 )
 const report = options.includes('--report')
 const reconnect = options.includes('--reconnect')
@@ -35,8 +37,9 @@ const expiry = options.includes('--expiry')
 const quiet = options.includes('--quiet')
 const relay = options.includes('--relay')
 const inflight = options.includes('--inflight')
+const twins = options.includes('--twins')
 const pair = options.includes('--pair')
-const extended = reconnect || expiry || quiet || relay || inflight || pair
+const extended = reconnect || expiry || quiet || relay || inflight || pair || twins
 const slides = []
 let subject = '开发版'
 await offlineWindow('mail-demo', async (ctx) => {
@@ -83,7 +86,9 @@ await offlineWindow('mail-demo', async (ctx) => {
   const clicks = () => inputs.evaluate((list) => [...list])
   const commands = async () =>
     (await log.ops()).filter(
-      (op) => !['read', 'cancel'].includes(op) && !((relay || quiet || inflight || pair) && op === 'badge'),
+      (op) =>
+        !['read', 'cancel'].includes(op) &&
+        !((relay || quiet || inflight || pair || twins) && op === 'badge'),
     )
   const status = page.getByLabel('筛选状态', { exact: true })
   const clear = q('.clear-done')
@@ -172,7 +177,7 @@ await offlineWindow('mail-demo', async (ctx) => {
   }
   console.log(
     '全箱 · 总数 / 待回复 / 待核实 / 已核实 / 已回复' +
-      (expiry || quiet ? ' / 已过期' : reconnect || relay || inflight || pair ? ' / 已失效' : ''),
+      (expiry || quiet ? ' / 已过期' : reconnect || relay || inflight || pair || twins ? ' / 已失效' : ''),
   )
   assert.deepEqual((await inspect()).letters, [])
   const initial = await m.read()
@@ -342,6 +347,7 @@ await offlineWindow('mail-demo', async (ctx) => {
     waiting,
     back,
   )
+  if (twins) return twinTour()
   if (pair) return pairedTour()
   if (inflight) return inflightTour()
   if (relay) return relayTour()
@@ -472,6 +478,208 @@ await offlineWindow('mail-demo', async (ctx) => {
     await inputs.dispose()
     await log.restore()
     await quietStatus(app)
+  }
+
+  async function twinTour() {
+    const two = [5, 2, 2, 0, 1],
+      one = [5, 2, 1, 1, 1],
+      kept = [4, 2, 1, 0, 1],
+      done = [4, 2, 0, 1, 1]
+    const groupReply = '我们周六一起练习问路吧。'
+    await ctx.writeMessage('小禾', qq, true)
+    const created = await inspect()
+    const extra = created.letters.filter((l) => !uncertain.letters.some((x) => x.id === l.id))
+    assert.equal(extra.length, 1)
+    const [added] = extra
+    assert.ok(added.group && added.text === qq && added.platform === 'qq')
+    await controls(qq, 'qq', '')
+    assert.equal(await q('.bot-title small.clip').getAttribute('title'), '群聊 · 周末学习小组')
+    await draft().fill(groupReply)
+    await page.getByLabel('模拟无回执', { exact: true }).check()
+    await click('核对回复')
+    assert.match(await s.send.innerText(), /QQ.*群聊.*周末学习小组/)
+    assert.equal(await s.send.locator('.social-review').textContent(), groupReply)
+    await slide(
+      '同一句话，又发到了群里',
+      '回到 QQ，用小禾的名字模拟一条群聊「我想学日语。」。填写群内回复，勾选「模拟无回执」并核对。',
+      '私聊已在等待核实。这次回复的对象是周末学习小组，另一封图书馆来信的草稿仍保留。',
+      [5, 3, 1, 0, 1],
+      back,
+    )
+    await click('确认模拟无回执')
+    await visible(card)
+    const both = await inspect()
+    const room = both.letters.find((l) => l.id === added.id)
+    assert.equal(room.attempt, groupReply)
+    const t = twinChecks(ctx, log, attempt, room)
+    assert.deepEqual(t.row(both, attempt), attempt)
+    await t.current(room)
+    await t.counts(2)
+    await page.getByLabel('搜索社交消息').fill(qq)
+    await list(2, 0, 0)
+    await slide(
+      '两封同名同文的来信',
+      '确认模拟无回执，再搜索「我想学日语。」。',
+      '同一个小禾在私聊和群里说了同一句话。筛选后只剩两条，都不能批量清理。',
+      two,
+      back,
+    )
+    await t.home(2)
+    await t.current(room)
+    await t.choose(room, '看到回复')
+    await slide(
+      '先核对群里的尝试',
+      '回到首页，点「去核实」。打开群聊的核实面板，选「看到回复」并勾选。',
+      '原群、原文和群内尝试都在面板上。未保存前，两条都还在待核实列表。',
+      two,
+      back,
+    )
+    const first = await log.pauseReview(room.id, 'fail')
+    await click('保存到本机')
+    await first.held()
+    await visible(t.item(room).filter({ hasText: '保存中' }))
+    await m.enter()
+    await m.tag('待核实').click()
+    await m.count(2)
+    await t.dial(attempt, '待核实')
+    await visible(m.items.filter({ hasText: '保存中' }))
+    await slide(
+      '旋钮先指向私聊',
+      '点「保存到本机」。演练暂缓群聊保存。打开旋钮选信，点「待核实」。',
+      '群聊标着保存中。当前预选的是可以处理的私聊，正文相同也能分清。',
+      two,
+      back,
+    )
+    await first.release()
+    await visible(m.items.filter({ hasText: '保存失败' }))
+    await t.dial(attempt, '待核实')
+    await select(left, qq, 'qq')
+    await t.dial(room, '保存失败')
+    const turn = [...back, left]
+    await slide(
+      '只有群聊保存失败',
+      '演练让群聊保存失败。逆时针转一格，查看群聊。',
+      '旋钮预览和列表都标出保存失败。私聊仍待核实，没有继承这条提示。',
+      two,
+      turn,
+    )
+    await select(right, qq, 'qq')
+    await t.dial(attempt, '待核实')
+    await m.root.getByTitle(push, { exact: true }).click()
+    await m.idle()
+    const toPrivate = [...turn, right, push]
+    await t.choose(attempt, '看到回复')
+    const second = await log.pauseReview(attempt.id, 'result')
+    await click('保存到本机')
+    await second.held()
+    await visible(q('.letter-check.reviewed'))
+    const saved = await t.counts(1)
+    assert.equal(saved.version, both.version + 1)
+    t.result(saved, attempt, 'seen')
+    assert.deepEqual(t.row(saved, room), room)
+    assert.equal(await status.inputValue(), 'unknown')
+    await list(1, 0, 0)
+    await visible(t.item(room).filter({ hasText: '保存失败' }))
+    await click('重置筛选')
+    await list(5, 2, 2)
+    await slide(
+      '先保存私聊结果',
+      '顺时针一格，按下打开私聊。核对后记录「看到回复」，点「重置筛选」。',
+      '私聊已经在本机核实，群聊仍提示失败。全箱还有 Telegram 的已回复记录，先不要清理全部。',
+      one,
+      toPrivate,
+    )
+    await status.selectOption('reviewed')
+    await list(1, 0, 1)
+    await t.preview(attempt)
+    assert.ok(!(await t.rows.innerText()).includes(groupReply))
+    await slide(
+      '清单只有一封私聊',
+      '将状态切换为「已核实」，点「清理已处理」。',
+      '预览写明私聊。原文相同的群聊、两份草稿及 Telegram 回复都不在清单里。',
+      one,
+      toPrivate,
+    )
+    const after = await t.commit(attempt, saved.version)
+    await list(0, 0, 0)
+    await t.home(1)
+    await t.current(room, true)
+    assert.deepEqual(await inspect(), after)
+    await slide(
+      '失败提示仍在原群聊',
+      '确认清理，回首页点「去核实」。',
+      '现在只剩周末学习小组的回复待核实。没有自动保存或补发，也没有清掉群聊。',
+      kept,
+      toPrivate,
+    )
+    await status.selectOption('draft')
+    await letter(group).click()
+    await controls(group, 'qq', draftGroup)
+    await m.enter()
+    await m.tag('待核实').click()
+    await m.count(1)
+    await t.dial(room, '保存失败')
+    await slide(
+      '从另一份群稿找回原信',
+      '切到「有草稿」，打开图书馆来信，再从旋钮选信切到「待核实」。',
+      '图书馆草稿没有变化。旋钮只列出日语群聊，已清理的私聊不再出现。',
+      kept,
+      toPrivate,
+    )
+    await m.root.getByTitle(push, { exact: true }).click()
+    await m.idle()
+    const endClicks = [...toPrivate, push]
+    await t.choose(room, '暂未看到', true)
+    await slide(
+      '重新核对后再选结果',
+      '按下旋钮，核对群名和原尝试。这次选择「暂未看到」，重新勾选。',
+      '上次失败的选项和勾选没有沿用。本次保存只会更新这封群聊。',
+      kept,
+      endClicks,
+    )
+    await click('保存到本机')
+    await visible(q('.letter-check.reviewed'))
+    const end = await t.counts(0)
+    assert.equal(end.version, after.version + 1)
+    t.result(end, room, 'missing')
+    assert.equal(t.row(end, attempt), undefined)
+    await second.release()
+    await list(4, 2, 2)
+    assert.equal(await t.item(attempt).count(), 0)
+    assert.equal(await t.failure.count(), 0)
+    assert.deepEqual(await inspect(), end)
+    assert.deepEqual(await log.completed(), [
+      { id: room.id, version: both.version, error: true },
+      { id: attempt.id, version: saved.version, error: false },
+    ])
+    await t.actions([room, attempt, room], true)
+    for (const text of [wx, group, tg]) assert.deepEqual(row(end, text), row(uncertain, text))
+    for (const [text, p, body] of [
+      [wx, 'weixin', edited],
+      [group, 'qq', draftGroup],
+    ]) {
+      await letter(text).click()
+      await controls(text, p, body)
+    }
+    await t.item(room).click()
+    await visible(card.filter({ hasText: '本机核实 · 暂未看到' }))
+    assert.equal(await card.locator('.attempt-text').innerText(), groupReply)
+    await slide(
+      '旧回包没有带回私聊',
+      '保存群聊结果，放行此前延迟的私聊回包。检查微信和图书馆草稿后，再打开已核实的群聊。',
+      '四封信中，两封待回复、一封已核实、一封已回复。待核实已清零，原有草稿都在，未补发。',
+      done,
+      endClicks,
+    )
+    await finish(end, endClicks, [
+      'example',
+      'reply',
+      'confirm',
+      'reviewReply',
+      'reviewReply',
+      'clearDone',
+      'reviewReply',
+    ])
   }
 
   async function pairedTour() {
@@ -1693,19 +1901,21 @@ await offlineWindow('mail-demo', async (ctx) => {
     await finish(fresh, done, ['demoDrop', 'reviewReply', 'demo'])
   }
 })
-if (report) saveTour(slides, subject, { reconnect, expiry, quiet, relay, inflight, pair })
+if (report) saveTour(slides, subject, { reconnect, expiry, quiet, relay, inflight, pair, twins })
 console.log(
-  pair
-    ? '通过 · 从首页交错核实微信和 QQ，后提交的先完成，待核实从两条到一条再到零，筛选与旋钮定位原尝试，群稿不变，无补发'
-    : inflight
-      ? '通过 · 同箱两次重连，旧保存到达时原信已移除，旧拟稿到达时新稿正在改写，新信、微信及桌面输入独立，无补发'
-      : relay
-        ? '通过 · 取消与重连逐项核对，微信同名同文同数新信不继承旧稿，迟到计数不回退，旋钮核对原尝试和群稿，无补发'
-        : quiet
-          ? '通过 · 静音中收信，双计时与群聊截止同刻，隐藏后重复唤醒、实际打开对象和两份有效草稿一致，无补发'
-          : expiry
-            ? '通过 · 同箱三次到期，旧确认和未采用改写退出，旋钮连按未开邻信，微信、待核实、已回复和桌面输入保留'
-            : reconnect
-              ? '通过 · 断线后取消不清信，核实后重新确认，仅替换两封 QQ。新旧同文不串稿，其他平台及桌面输入完整，旋钮七格按六次，无补发'
-              : '通过 · 单窗口四封同名来信，旋钮转四格按三次。一次无回执、一次人工核实、只清一封，未重发，三封记录与三份草稿完整',
+  twins
+    ? '通过 · 同名同文的 QQ 群聊保存失败，只清已核实的私聊，回到原群重选保存，旧回包未复活私聊，两份草稿都在，无补发'
+    : pair
+      ? '通过 · 从首页交错核实微信和 QQ，后提交的先完成，待核实从两条到一条再到零，筛选与旋钮定位原尝试，群稿不变，无补发'
+      : inflight
+        ? '通过 · 同箱两次重连，旧保存到达时原信已移除，旧拟稿到达时新稿正在改写，新信、微信及桌面输入独立，无补发'
+        : relay
+          ? '通过 · 取消与重连逐项核对，微信同名同文同数新信不继承旧稿，迟到计数不回退，旋钮核对原尝试和群稿，无补发'
+          : quiet
+            ? '通过 · 静音中收信，双计时与群聊截止同刻，隐藏后重复唤醒、实际打开对象和两份有效草稿一致，无补发'
+            : expiry
+              ? '通过 · 同箱三次到期，旧确认和未采用改写退出，旋钮连按未开邻信，微信、待核实、已回复和桌面输入保留'
+              : reconnect
+                ? '通过 · 断线后取消不清信，核实后重新确认，仅替换两封 QQ。新旧同文不串稿，其他平台及桌面输入完整，旋钮七格按六次，无补发'
+                : '通过 · 单窗口四封同名来信，旋钮转四格按三次。一次无回执、一次人工核实、只清一封，未重发，三封记录与三份草稿完整',
 )

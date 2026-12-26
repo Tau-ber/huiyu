@@ -364,6 +364,10 @@ export default function Mailbox({
   const chooser = dial && (
     <MailDial
       items={choices}
+      reviewLabel={(id) => {
+        const letter = box?.letters.find((m) => m.id === id)
+        return letter ? saves.jobs.label(letter) : '待核实'
+      }}
       loading={!box}
       error={error}
       initial={dial === 'nested' ? message?.id : undefined}

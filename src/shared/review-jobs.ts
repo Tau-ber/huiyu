@@ -14,6 +14,11 @@ export class ReviewJobs {
       return job.status
   }
 
+  label(m: Owner) {
+    const status = this.status(m)
+    return status === 'failed' ? '保存失败' : status ? '保存中' : '待核实'
+  }
+
   // Used on explicit entry only. Never redirect an already open letter.
   first<T extends { id: string }>(rows: T[]) {
     return (
