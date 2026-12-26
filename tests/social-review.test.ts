@@ -188,7 +188,7 @@ test('复核未见回信仍保留尝试去重，单独清理后重连同账号�
   const newId = f.receive('另一封')
   await f.reject(await f.plan(newId))
   await f.run(resolve(id, 'missing'))
-  await f.reject({ op: 'clearDone', ids: [id, newId] })
+  await f.reject({ op: 'clearDone', version: f.read().version, ids: [id, newId] })
   const rows = f.read().letters
   assert.deepEqual(rows.map(canClear), [false, true])
   assert.deepEqual(
@@ -198,7 +198,7 @@ test('复核未见回信仍保留尝试去重，单独清理后重连同账号�
     [id],
   )
   assert.equal(resultList(rows, { ...defaults, status: 'sent' }, {}, Date.now()).length, 0)
-  await f.run({ op: 'clearDone', ids: [id] })
+  await f.run({ op: 'clearDone', version: f.read().version, ids: [id] })
   f.receive('重复')
   assert.equal(f.read().replayed, 1)
   await f.run({ op: 'disconnect', platform })
@@ -359,4 +359,53 @@ test('批量移出仅删除所选来信，一次更新计数，不外发也不�
   assert.equal(f.badge().pending, 1)
   assert.equal(f.calls(), 0)
   assert.equal(f.db.all('SELECT * FROM lines').length, 0)
+})
+
+test('清理遇发送中、待核实、读取后断线或新增核实记录时整批保留，重新核对仅提交一次', async (t) => {
+  const f = fixture(t)
+  await f.run(start)
+  const first = f.receive('已处理', async () => {})
+  await f.run(await f.plan(first))
+  let finish!: () => void
+  const second = f.receive(
+    '等待回执',
+    () =>
+      new Promise<void>((done) => {
+        finish = done
+      }),
+  )
+  const response = f.reject(await f.plan(second))
+  const clear = (version: number, ids = [first, second]): SocialCommand => ({
+    op: 'clearDone',
+    ids,
+    version,
+  })
+  const retained = async (cmd: SocialCommand) => {
+    const before = f.read()
+    const n = f.counts.length
+    await f.reject(cmd)
+    assert.deepEqual(f.read(), before)
+    assert.equal(f.counts.length, n)
+  }
+  const reading = f.read()
+  assert.equal(reading.letters[0].state, 'sending')
+  await retained(clear(reading.version))
+  await f.drop()
+  const dropped = f.read()
+  assert.equal(dropped.letters[0].state, 'unknown')
+  await retained(clear(reading.version, [first]))
+  await retained(clear(dropped.version))
+  await f.run(resolve(second, 'missing'))
+  await retained(clear(dropped.version))
+  const current = f.read()
+  const n = f.counts.length
+  const cmd = clear(current.version)
+  const { inbox } = await f.run(cmd)
+  assert.deepEqual(inbox, { ...current, letters: [], version: current.version + 1 })
+  await retained(cmd)
+  finish()
+  await response
+  assert.deepEqual(f.read(), inbox)
+  assert.equal(f.counts.length, n + 1)
+  assert.equal(f.calls(), 2)
 })

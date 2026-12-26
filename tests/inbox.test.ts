@@ -6,7 +6,8 @@ import { join } from 'node:path'
 import { Store } from '../src/main/store'
 import { SocialHub } from '../src/main/social/hub'
 import { Vault } from '../src/main/vault'
-import type { Letter, SocialCommand } from '../src/shared/social'
+import type { Inbox, Letter, SocialCommand } from '../src/shared/social'
+import { clearPreview, canConfirmClear } from '../src/shared/clear-preview'
 import {
   canClear,
   conversation,
@@ -174,15 +175,118 @@ test('主进程合并模拟群聊并隔离同名私聊，批量清理遇过期�
     [a.id, 'gone'],
     Array.from({ length: 61 }, (_, i) => String(i)),
   ]) {
-    assert.ok((await hub.run({ op: 'clearDone', ids: selection })).error)
+    assert.ok((await hub.run({ op: 'clearDone', version: hub.snapshot().version, ids: selection })).error)
     assert.deepEqual(hub.snapshot(), before)
   }
   const selected = ids(before.letters, { platform: 'qq', status: 'sent' })
   const fresh = await create({ op: 'example', platform: 'qq', actor: '小唐', text: '新收到的来信' })
   await reply(fresh.id)
-  await run({ op: 'clearDone', ids: selected })
+  const afterReply = hub.snapshot()
+  assert.ok((await hub.run({ op: 'clearDone', ids: selected, version: before.version })).error)
+  assert.deepEqual(hub.snapshot(), afterReply)
+  await run({ op: 'clearDone', version: hub.snapshot().version, ids: selected })
   assert.deepEqual(
     hub.snapshot().letters.map((m) => m.id),
     [fresh.id, d.id, b.id],
   )
+})
+
+test('清理仅认原信和核实结果，不随无关新来信、其他平台断线或列表重排扩大', () => {
+  const sent = make('a', { state: 'sent', answer: '已收到' })
+  const reviewed = make('b', {
+    state: 'reviewed',
+    outcome: 'seen',
+    reviewedAt: now,
+    attempt: '待核对内容',
+    attemptedAt: now - 1,
+  })
+  const box: Inbox = {
+    version: 3,
+    discarded: 0,
+    replayed: 0,
+    letters: [sent, reviewed],
+    links: [
+      {
+        platform: 'qq',
+        phase: 'online',
+        status: '在线',
+        account: '模拟甲',
+        saved: 'none',
+        stats: { startedAt: now, received: 2, sent: 1, discarded: 0, replayed: 0 },
+      },
+    ],
+  }
+  const p = clearPreview(box, defaults, box.letters)
+  const valid = (next: Inbox) => canConfirmClear(p, next, defaults, new Set())
+  const more = structuredClone(box)
+  more.version++
+  more.links[0].stats!.received++
+  more.links.push({ platform: 'weixin', phase: 'error', status: '已断开', saved: 'none' })
+  more.letters.reverse()
+  more.letters.unshift(make('new', { state: 'sent' }))
+  assert.ok(valid(more))
+  const wrong = { ...defaults, status: 'pending' } as const
+  assert.ok(!canConfirmClear(clearPreview(box, wrong, [sent]), box, wrong, new Set()))
+  assert.ok(!valid({ ...box, letters: [sent] }))
+  assert.ok(!valid({ ...box, letters: [sent, reviewed, { ...reviewed, platform: 'telegram' }] }))
+  assert.ok(!canConfirmClear(p, box, defaults, new Set(['b'])))
+  for (const field of [
+    { at: now + 1 },
+    { text: '替换' },
+    { platform: 'weixin' },
+    { group: true },
+    { peer: '另一个人' },
+    { thread: '新话题' },
+    { working: true },
+    { attempt: '新内容' },
+    { attemptedAt: now },
+    { outcome: 'missing' },
+    { reviewedAt: now + 1 },
+    { expired: true },
+    { state: 'sending' },
+    { state: 'unknown' },
+    { state: 'pending' },
+    { state: 'sent' },
+    { state: 'pending', expired: true },
+  ] satisfies Partial<Letter>[]) {
+    assert.ok(!valid({ ...box, letters: [sent, { ...reviewed, ...field }] }))
+  }
+  assert.ok(!valid({ ...box, letters: [{ ...sent, answer: '改变' }, reviewed] }))
+  const link = box.links[0]
+  for (const update of [
+    { phase: 'error' },
+    { account: '模拟乙' },
+    { stats: { ...link.stats!, startedAt: now + 1 } },
+  ] as const)
+    assert.ok(!valid({ ...box, links: [{ ...link, ...update }] }))
+  const offline: Inbox = { ...box, links: [{ ...link, phase: 'error' }] }
+  assert.ok(canConfirmClear(clearPreview(offline, defaults, box.letters), offline, defaults, new Set()))
+})
+
+test('筛选或会话锚点变更使清理预览失效，只有主进程已经标记的过期项可清', () => {
+  const anchor = make('a')
+  const expired = make('b', { expired: true })
+  const box: Inbox = {
+    version: 4,
+    letters: [anchor, expired],
+    links: [{ platform: 'qq', phase: 'online', status: '在线', saved: 'none' }],
+    discarded: 0,
+    replayed: 0,
+  }
+  const filter = { ...defaults, only: anchor.id }
+  const preview = clearPreview(box, filter, [expired])
+  const ok = (next: Inbox, fields: Partial<Filters> = {}) =>
+    canConfirmClear(preview, next, { ...filter, ...fields }, new Set())
+  assert.ok(ok(box))
+  for (const field of [
+    { query: '另一条' },
+    { platform: 'qq' },
+    { only: undefined },
+    { status: 'expired' },
+    { urgentFirst: true },
+  ] satisfies Partial<Filters>[])
+    assert.ok(!ok(box, field))
+  assert.ok(!ok({ ...box, letters: [expired] }))
+  assert.ok(!ok({ ...box, letters: [{ ...anchor, peer: '新对象' }, expired] }))
+  assert.ok(!ok({ ...box, letters: [anchor, make('b', { expiresAt: now - 1 })] }))
 })

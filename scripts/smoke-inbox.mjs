@@ -176,3 +176,5 @@ await offlineWindow(
     console.log('通过 · 满箱保留输入与待回复、60 条角标、最小窗口、无出站连接')
   },
 )
+
+await import('./verify-clear-races.mjs')

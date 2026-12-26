@@ -205,6 +205,10 @@ export default function Mailbox({
     if (owner && !sameIdentity(owner, m)) conflicts.add(m.id)
   }
   const changed = message && conflicts.has(message.id)
+  const protectedIds = new Set(conflicts)
+  for (const m of box?.letters ?? []) {
+    if (saved[m.id]?.value && (m.state !== 'pending' || m.expired)) protectedIds.add(m.id)
+  }
   const visit = useRef(0)
   useLayoutEffect(() => {
     visit.current++
@@ -243,16 +247,12 @@ export default function Mailbox({
     change(defaults)
     view(m)
   }
-  const clear = async (ids: string[], pendingVersion?: number) => {
-    if (pendingVersion !== undefined && ids.some((id) => !!saved[id]?.value)) {
+  const clear = async (op: 'clearDone' | 'discardPending', ids: string[], version: number) => {
+    if (ids.some((id) => !!saved[id]?.value)) {
       fail('有来信已写入草稿，请重新选择。')
       return false
     }
-    const result = await act(
-      pendingVersion === undefined
-        ? { op: 'clearDone', ids }
-        : { op: 'discardPending', ids, version: pendingVersion },
-    )
+    const result = await act({ op, ids, version })
     if (!result) return false
     if (filter.only && ids.includes(filter.only)) change(defaults)
     if (opened && ids.includes(opened)) clean()
@@ -301,10 +301,10 @@ export default function Mailbox({
     )
       openDial()
   })
-  async function readInbox() {
+  async function readInbox(current?: () => boolean) {
     // Confirmation is a read, never a draft, acknowledgement or send.
     const result = await window.companion.social({ op: 'read' })
-    if (result.error) throw Error()
+    if (result.error || (current && !current())) throw Error()
     apply(result.inbox)
     const latest = newest.current!
     if (latest.version < notified.current) throw new Error()
@@ -459,10 +459,10 @@ export default function Mailbox({
               list={list}
               change={change}
               onSelect={view}
-              clear={(ids) => clear(ids)}
+              clear={(ids, version) => clear('clearDone', ids, version)}
               readInbox={readInbox}
-              blockedIds={conflicts}
-              discardPending={(ids, version) => clear(ids, version)}
+              blockedIds={protectedIds}
+              discardPending={(ids, version) => clear('discardPending', ids, version)}
             />
           </div>
           <div className="social-content" key={message?.id ?? active}>

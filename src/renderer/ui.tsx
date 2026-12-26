@@ -60,6 +60,7 @@ export function Modal({
       }}
       onCancel={(e) => {
         e.preventDefault()
+        if (stepBackOnEscape) e.stopPropagation()
         close()
       }}
     >

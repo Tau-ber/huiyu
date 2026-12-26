@@ -711,6 +711,9 @@ export class SocialHub {
       }
       case 'clearDone': {
         const { ids } = c
+        // The renderer just re-read the original subset. Do not accept a
+        // change between that final read and this synchronous removal.
+        requireThat(c.version === this.version, '收件箱已变化，请重新核对清理清单。')
         requireThat(
           Array.isArray(ids) &&
             ids.length > 0 &&
@@ -719,7 +722,7 @@ export class SocialHub {
         )
         for (const id of ids) {
           const row = this.rows.get(id)
-          requireThat(row && handled(row), '待清理的消息已变化，请重新选择。')
+          requireThat(row && handled(row) && !row.view.working, '待清理的消息已变化，请重新选择。')
         }
         for (const id of ids) this.remove(id)
         this.change()

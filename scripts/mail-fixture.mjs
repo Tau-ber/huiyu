@@ -117,8 +117,8 @@ export const mailSizes = [
   [1440, 900],
 ]
 
-// Pause an already-read snapshot or a completed local draft. Keep the real sender checks
-// and handler in place in the temporary test host.
+// Delay reads, local drafts or either side of a cleanup in the temporary host.
+// Keep the real sender checks and handler in place.
 export async function inboxReadGate({ app, page }) {
   await app.evaluate(({ ipcMain }) => {
     const channel = 'companion:social'
@@ -133,15 +133,33 @@ export async function inboxReadGate({ app, page }) {
       finished: 0,
       restore: () => ipcMain._invokeHandlers.set(channel, handler),
     })
+    const hold = async () => {
+      await new Promise((done) => {
+        gate.release = done
+      })
+      gate.finished++
+    }
     ipcMain._invokeHandlers.set(channel, async (event, c) => {
       gate.ops.push(c.op)
       const draft = gate.next === 'draft' || gate.next === 'draftError'
-      const gated = c.op === (draft ? 'confirm' : 'read') && gate.next
+      const cleanup = gate.next === 'clearResult' || gate.next === 'clearRequest'
+      const target = cleanup ? 'clearDone' : draft ? 'confirm' : 'read'
+      const gated = c.op === target && gate.next
       if (gated) gate.next = null
+      if (gated === 'clearRequest') {
+        await hold()
+        return handler(event, c)
+      }
       const response = await handler(event, c)
       if (!gated) return response
       if (draft && typeof response.draft !== 'string') throw Error('预期本地拟稿结果')
       if (gated === 'error') return { ...response, error: '本机测试读取失败' }
+      if (gated.changeOutcome) {
+        const row = response.inbox.letters.find((m) => m.id === gated.changeOutcome)
+        if (row?.outcome !== 'seen') throw Error('预期已核实的模拟来信')
+        row.outcome = 'missing'
+        return response
+      }
       if (gated.moveToWeixin) {
         // Corrupt a single test snapshot only. The real hub keeps the original QQ row.
         const row = response.inbox.letters.find((m) => m.id === gated.moveToWeixin)
@@ -154,10 +172,7 @@ export async function inboxReadGate({ app, page }) {
         response.inbox.letters[0].peer = '另一个群'
         return response
       }
-      await new Promise((done) => {
-        gate.release = done
-      })
-      gate.finished++
+      await hold()
       if (gated === 'draftError') return { inbox: response.inbox, error: '上一封拟稿失败' }
       return response
     })

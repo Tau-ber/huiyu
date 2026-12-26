@@ -114,7 +114,7 @@ test('连接诊断按真实阶段标记时间，仅统计成功入箱和受理�
   t.mock.timers.tick(500)
   await f.run(await f.prepare())
   l.deliver('first')
-  await f.run({ op: 'clearDone', ids: [f.read().letters[0].id] })
+  await f.run({ op: 'clearDone', version: f.read().version, ids: [f.read().letters[0].id] })
   assert.deepEqual(f.link().stats, {
     startedAt: fixed,
     readyAt: fixed + 100,

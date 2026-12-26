@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Alarm,
   ArrowRight,
@@ -28,6 +28,7 @@ import {
   statusLabel,
   type Filters,
 } from '../shared/inbox'
+import { canConfirmClear, clearPreview, type ClearPreview } from '../shared/clear-preview'
 import { Modal } from './ui'
 import { Backlog } from './Backlog'
 import './inbox.css'
@@ -90,8 +91,8 @@ type Props = {
   list: Letter[]
   onSelect: (m: Letter) => void
   change: (f: Filters) => void
-  clear: (ids: string[]) => Promise<boolean>
-  readInbox: () => Promise<Inbox>
+  clear: (ids: string[], version: number) => Promise<boolean>
+  readInbox: (current?: () => boolean) => Promise<Inbox>
   blockedIds: ReadonlySet<string>
   discardPending: (ids: string[], version: number) => Promise<boolean>
 }
@@ -110,10 +111,9 @@ export function InboxList({
   discardPending,
 }: Props) {
   const [backlog, showBacklog] = useState(false)
-  const [confirm, setConfirm] = useState<Letter[]>()
-  const [busy, wait] = useState(false)
+  const [confirm, setConfirm] = useState<ClearPreview>()
   const scroll = useRef<HTMLDivElement>(null)
-  const eligible = list.filter(canClear)
+  const eligible = list.filter((m) => canClear(m) && !m.working && !blockedIds.has(m.id))
   const anchor = filter.only && box.letters.find((m) => m.id === filter.only)
   const restricted = !!(filter.query || filter.platform !== 'all' || filter.only || filter.status !== 'all')
   const pendingCount = list.filter((m) => pending(m, now)).length
@@ -270,7 +270,7 @@ export function InboxList({
           className="clear-done"
           disabled={!eligible.length}
           title="只清理当前列表中已回复、已核实和已过期的来信"
-          onClick={() => setConfirm(eligible)}
+          onClick={() => setConfirm(clearPreview(box, filter, eligible))}
         >
           <Trash />
           清理已处理{eligible.length ? ' ' + eligible.length : ''}
@@ -293,56 +293,15 @@ export function InboxList({
         />
       )}
       {confirm && (
-        <Modal title="清理已处理的来信？" close={() => setConfirm(undefined)}>
-          <p>
-            将从本机移除下列 {confirm.length}{' '}
-            条来信及回复。待回复、发送中和待核实的来信会保留。平台上的消息不受影响。
-          </p>
-          <div className="clear-preview">
-            {confirm.map((m) => (
-              <div key={m.id}>
-                <strong>
-                  {botName[m.platform]} · {m.author}
-                </strong>
-                <small>
-                  {m.group ? ' 群聊 ' : ''}
-                  {m.demo ? ' 模拟 ' : ''}
-                  {m.state === 'reviewed' && m.outcome
-                    ? '本机核实 · ' + reviewOutcomes[m.outcome]
-                    : m.state === 'sent'
-                      ? '已回复'
-                      : '已过期'}
-                </small>
-                {(m.peer !== m.author || m.thread) && (
-                  <small className="clear-address">
-                    {m.group ? '原群' : '私聊'} · {m.peer}
-                    {m.thread && ' · 话题 ' + m.thread}
-                  </small>
-                )}
-                <p className="clip" title={m.text}>
-                  {m.text}
-                </p>
-              </div>
-            ))}
-          </div>
-          <div className="row end">
-            <button autoFocus onClick={() => setConfirm(undefined)}>
-              取消
-            </button>
-            <button
-              className="outline danger"
-              disabled={busy}
-              onClick={async () => {
-                wait(true)
-                await clear(confirm.map((m) => m.id))
-                wait(false)
-                setConfirm(undefined)
-              }}
-            >
-              确认清理
-            </button>
-          </div>
-        </Modal>
+        <ClearDialog
+          preview={confirm}
+          box={box}
+          filter={filter}
+          blockedIds={blockedIds}
+          readInbox={readInbox}
+          clear={clear}
+          close={() => setConfirm(undefined)}
+        />
       )}
     </>
   )
@@ -373,5 +332,110 @@ export function ThreadActions({
         <ArrowRight />
       </button>
     </div>
+  )
+}
+
+type ClearProps = Pick<Props, 'box' | 'filter' | 'blockedIds' | 'readInbox' | 'clear'> & {
+  preview: ClearPreview
+  close: () => void
+}
+
+function ClearDialog({ preview, box, filter, blockedIds, readInbox, clear, close }: ClearProps) {
+  const [notice, warn] = useState('')
+  const [phase, show] = useState<'ready' | 'reading' | 'writing'>('ready')
+  const job = useRef<'reading' | 'writing' | undefined>(undefined)
+  const valid = canConfirmClear(preview, box, filter, blockedIds)
+  const stale = '来信、连接、核实结果或筛选已变化。请返回收件箱重新核对清单。'
+  const unconfirmed = '清理未确认，请返回收件箱查看剩余来信。'
+  function stop(message: string) {
+    job.current = undefined
+    show('ready')
+    warn(message)
+  }
+  // Latch invalidation even if an earlier filter or row later returns.
+  useLayoutEffect(() => {
+    if (!valid && job.current !== 'writing') stop(stale)
+  }, [valid])
+  useLayoutEffect(
+    () => () => {
+      job.current = undefined
+    },
+    [],
+  )
+  function cancel() {
+    if (job.current === 'writing') return
+    job.current = undefined
+    close()
+  }
+  async function submit() {
+    if (job.current || notice || !valid) return
+    job.current = 'reading'
+    show('reading')
+    const current = () => job.current === 'reading'
+    try {
+      const fresh = await readInbox(current)
+      if (!current()) return
+      if (!canConfirmClear(preview, fresh, filter, blockedIds)) return stop(stale)
+      job.current = 'writing'
+      show('writing')
+      const ids = preview.letters.map((m) => m.id)
+      if (await clear(ids, fresh.version)) close()
+      else stop(unconfirmed)
+    } catch {
+      if (current()) stop('未能读取最新来信，未提交清理。请返回收件箱重新核对。')
+      else if (job.current === 'writing') stop(unconfirmed)
+    }
+  }
+  return (
+    <Modal title="清理已处理的来信？" close={cancel} stepBackOnEscape>
+      <p>
+        将从本机移除下列 {preview.letters.length}{' '}
+        条来信及回复。待回复、发送中和待核实的来信会保留。平台上的消息不受影响。
+      </p>
+      <div className="clear-preview">
+        {preview.letters.map((m) => (
+          <div key={m.id}>
+            <strong>
+              {botName[m.platform]} · {m.author}
+            </strong>
+            <small>
+              {m.group ? ' 群聊 ' : ''}
+              {m.demo ? ' 模拟 ' : ''}
+              {m.state === 'reviewed' && m.outcome
+                ? '本机核实 · ' + reviewOutcomes[m.outcome]
+                : m.state === 'sent'
+                  ? '已回复'
+                  : '已过期'}
+            </small>
+            {(m.peer !== m.author || m.thread) && (
+              <small className="clear-address">
+                {m.group ? '原群' : '私聊'} · {m.peer}
+                {m.thread && ' · 话题 ' + m.thread}
+              </small>
+            )}
+            <small>{new Date(m.at).toLocaleString('zh-CN', { hour12: false })}</small>
+            <p>{m.text}</p>
+            {m.answer && <p>回复 · {m.answer}</p>}
+            {m.attempt && <p>尝试发送 · {m.attempt}</p>}
+          </div>
+        ))}
+      </div>
+
+      {notice && (
+        <p role="alert" className="notice">
+          {notice}
+        </p>
+      )}
+      <div className="row end">
+        <button autoFocus disabled={phase === 'writing'} onClick={cancel}>
+          {notice ? '返回收件箱' : '取消'}
+        </button>
+        {!notice && (
+          <button className="outline danger" disabled={phase !== 'ready' || !valid} onClick={submit}>
+            {phase === 'reading' ? '正在核对…' : phase === 'writing' ? '正在清理…' : '确认清理'}
+          </button>
+        )}
+      </div>
+    </Modal>
   )
 }

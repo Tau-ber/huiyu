@@ -99,7 +99,7 @@ test('同一平台和机器人已回复的消息在清理、断开、移除凭�
   f.deliver('opaque-key')
   const first = await f.preview()
   await f.run(first)
-  await f.run({ op: 'clearDone', ids: [first.id] })
+  await f.run({ op: 'clearDone', version: f.read().version, ids: [first.id] })
   f.deliver('opaque-key')
   assert.equal(f.read().replayed, 1)
   f.deliver('unanswered')

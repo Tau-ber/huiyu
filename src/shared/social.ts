@@ -79,7 +79,7 @@ export interface ReviewBot {
 }
 export type SocialCommand =
   | { op: 'read' }
-  | { op: 'clearDone'; ids: string[] }
+  | { op: 'clearDone'; ids: string[]; version: number }
   | { op: 'discardPending'; ids: string[]; version: number }
   | { op: 'demoDrop' | 'disconnect' | 'forget'; platform: Platform }
   | { op: 'demo' | 'restore'; platform: Platform; replaceIds?: string[] }
