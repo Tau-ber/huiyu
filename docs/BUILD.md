@@ -71,7 +71,10 @@ node scripts/verify-bundles.mjs all
 - 比对 ZIP 的文件名及随附 SHA-256，使用 macOS 的 `unzip` 或 Windows 的 `tar.exe` 读取整个归档，核对内部文件清单与应用目录，单独核对 ZIP 内的 `app.asar` 和本地副本。v0.26 起 Mac 包不附构建机的 AppleDouble 属性文件。只在核对 v0.25 及更早的快照时允许这类文件。
 - 在 macOS 用 `codesign` 和 `plutil` 检查 Mac 本地签名、版本与 ICNS 图标。比对 Windows EXE 的文件版本、产品版本和全部尺寸的 ICO 图像。此步骤无需执行 Windows 程序。
 
-要复查旧版本，可在保留原始应用目录、ZIP 和校验文件的情况下运行 `node scripts/verify-bundles.mjs all --snapshot=0.2.0`。此模式只跳过与工作区 `dist/` 的比对，仍要求项目名、图标和归档结构与该版本相符。v0.1.0 构建沿用 `release/` 根目录。
+- 当前构建会核对 [Phosphor 和内嵌二维码生成器许可](THIRD-PARTY.md)及 qrcode.react 的声明。打包前端时，构建脚本在 Vite 的声明后补上 Project Nayuki 全文。验包时从 `app.asar` 读取 `dist/THIRD_PARTY_NOTICES.md`，缺署名或正文会报错。
+- 在最终 ZIP 中逐份比对 Electron 的 `LICENSE` 和 `LICENSES.chromium.html`。Mac 位于 `Huiyu.app/Contents/Resources/`，Windows 位于 `Huiyu-win32-x64/`。升级 Electron 时，先核对两端原始下载包，再更新[平台文件摘要](../scripts/notices.ts)。该检查只验证随包文件。分发前仍要另核 FFmpeg 的构建选项、对应源码和动态库替换条件。
+
+要复查旧版本，请保留原始应用目录、ZIP 和校验文件，运行 `node scripts/verify-bundles.mjs all --snapshot=0.27.0`，按需替换版本号。此模式仍核对摘要、项目名、图标和归档结构，跳过与工作区 `dist/` 和当前许可清单的比对。原 v0.27.0 两端包缺内嵌二维码生成器许可全文，Mac 包还缺两份运行时声明。复查旧包通过仅表示历史内容一致。v0.1.0 构建沿用 `release/` 根目录。
 
 ## 手动校验与打开
 

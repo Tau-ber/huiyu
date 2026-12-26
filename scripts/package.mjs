@@ -1,9 +1,10 @@
 import { archiveName, productFor } from './artifacts.ts'
+import { checkRuntimeNotices, frontendNotices, runtimeFiles } from './notices.ts'
 import { packager } from '@electron/packager'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, createReadStream } from 'node:fs'
-import { access, cp, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
+import { existsSync, createReadStream, readFileSync } from 'node:fs'
+import { access, copyFile, cp, lstat, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { basename, join, resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
@@ -50,11 +51,21 @@ async function build(dir, platform, arch) {
     prune: false,
   })
   if (!folder) throw new Error(`未生成 ${platform} 应用。`)
+  const app = mac ? join(folder, productName + '.app') : folder
+  // ditto archives only the signed .app. Install the original notices before signing.
+  if (mac) {
+    for (const file of runtimeFiles)
+      await copyFile(join(folder, file), join(app, 'Contents', 'Resources', file))
+  }
+  checkRuntimeNotices(mac, (file) =>
+    createHash('sha256')
+      .update(readFileSync(join(app, file)))
+      .digest('hex'),
+  )
   const archive = join(out, archiveName(version, platform + '-' + arch))
   await rm(archive, { force: true })
   await rm(archive + '.sha256', { force: true })
   if (mac) {
-    const app = join(folder, productName + '.app')
     run('/usr/bin/codesign', ['--force', '--deep', '--sign', '-', '--timestamp=none', app])
     run('/usr/bin/codesign', ['--verify', '--deep', '--strict', app])
     // Package the signed bundle without the build Mac's AppleDouble sidecars.
@@ -95,6 +106,7 @@ try {
     },
   })
   for (const file of [main, 'dist/index.html', 'dist/preload.cjs']) await access(join(stage, file))
+  frontendNotices(await readFile(join(stage, 'dist', 'THIRD_PARTY_NOTICES.md'), 'utf8'))
   if (requested !== 'win') await build(stage, 'darwin', 'arm64')
   if (requested !== 'mac') await build(stage, 'win32', 'x64')
 } finally {

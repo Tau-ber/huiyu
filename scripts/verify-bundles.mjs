@@ -1,5 +1,6 @@
 // Read-only checks for already built releases. No app launch, extraction to disk or network.
 import { archiveName, productFor } from './artifacts.ts'
+import { checkRuntimeNotices, frontendNotices } from './notices.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -102,6 +103,7 @@ function checkAsar(path) {
     main,
   })
   if (!snapshot) {
+    frontendNotices(contents.get('dist/THIRD_PARTY_NOTICES.md').toString())
     const expected = ['package.json', ...files(join(root, 'dist'), 'dist/')]
     assert.deepEqual(
       [...contents.keys()].sort(),
@@ -168,7 +170,7 @@ function checkAsar(path) {
   console.log('app.asar', id, '·', contents.size, '个文件，版本', version)
 }
 
-async function checkZip(zip, folder, asarEntry, path) {
+async function checkZip(zip, folder, asarEntry, path, mac) {
   const hash = createHash('sha256')
   for await (const chunk of createReadStream(zip)) hash.update(chunk)
   const name = unix(zip).split('/').at(-1)
@@ -209,6 +211,14 @@ async function checkZip(zip, folder, asarEntry, path) {
   )
   const archived = run([windows ? '-xOf' : '-p', zip, asarEntry])
   assert.equal(sha(archived), sha(file(path)), 'ZIP 内的应用与本地发布目录不一致')
+  if (!snapshot) {
+    checkRuntimeNotices(mac, (relative) => {
+      const entry = posix.basename(unix(folder)) + '/' + relative
+      assert(entries.includes(entry), 'ZIP 缺少运行时许可 ' + entry)
+      return sha(run([windows ? '-xOf' : '-p', zip, entry]))
+    })
+    console.log('应用归档的前端声明和 ZIP 内两份运行时许可通过')
+  }
   console.log('ZIP 完整性、清单与 SHA-256 通过', name, hex)
 }
 
@@ -224,7 +234,7 @@ for (const kind of ['mac', 'win']) {
   const path = join(app, relative)
   console.log('正在校验', label)
   checkAsar(path)
-  await checkZip(zip, app, posix.basename(unix(app)) + '/' + relative, path)
+  await checkZip(zip, app, posix.basename(unix(app)) + '/' + relative, path, mac)
   if (mac && process.platform === 'darwin') {
     execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', app])
     const plist = (key) =>

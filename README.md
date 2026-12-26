@@ -98,6 +98,6 @@ npm run smoke
 
 产物在 `release/<版本号>/`。Mac 在 macOS 上打包，使用本机签名，未经 Apple 公证。Windows 包未做发行签名。当前验证以 Mac 后台运行和模拟设备为主，Windows 实机、实体 SU7 和真实社交账号仍需单独联调。
 
-界面使用 React、Phosphor Icons 和本地打包的 Markdown 组件。构建生成的 `dist/THIRD_PARTY_NOTICES.md` 列出了前端依赖及其许可，随应用一起打包。
+界面使用 React、Phosphor Icons 和本地打包的 Markdown 组件。[图标和二维码的来源与许可](docs/THIRD-PARTY.md)随源码提供。当前主线构建生成的 `dist/THIRD_PARTY_NOTICES.md` 随应用一起打包。两端运行时的许可位置见[构建核对](docs/BUILD.md#核对本次构建)。
 
 源码入口包括[主进程](src/main/main.ts)、[桌面界面](src/renderer/main.tsx)、[共享逻辑](src/shared/)、[设备适配](src/device/)和[测试](tests/)。继续开发请看[项目状态](STATUS.md)、[设计与迭代记录](docs/DEVELOPMENT.md)及[验收记录](docs/VALIDATION.md)。
