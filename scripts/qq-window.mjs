@@ -72,7 +72,7 @@ export async function qqWindow({ app, ipc, page, inspect }, wide = false) {
       const w = globalThis.qqTest
       w.emit({ ...p, s: ++w.sequence })
     }, packet)
-  async function add(
+  function delivery(
     key,
     name = key === 'B' ? '阿远' : '小禾',
     { group = key !== 'D', target = room } = {},
@@ -81,7 +81,6 @@ export async function qqWindow({ app, ipc, page, inspect }, wide = false) {
     const author = name + ' · ' + actor
     const peer = group ? target : actor
     const id = 'MSG_' + key
-    const before = await inspect()
     const packet = {
       op: 0,
       t: group ? 'GROUP_AT_MESSAGE_CREATE' : 'C2C_MESSAGE_CREATE',
@@ -95,18 +94,36 @@ export async function qqWindow({ app, ipc, page, inspect }, wide = false) {
         timestamp: new Date().toISOString(),
       },
     }
-    await emit(packet)
-    const fresh = (await inspect()).letters.filter((x) => !before.letters.some((y) => y.id === x.id))
-    assert.equal(fresh.length, 1)
-    const [l] = fresh
-    assert.deepEqual(
-      [l.author, l.peer, l.group, l.platform, l.text, l.state, l.demo],
-      [author, peer, group, 'qq', text, 'pending', false],
-    )
-    assert.ok(!received.has(l.id))
-    packets.set(l.id, packet)
-    received.set(l.id, { path: '/v2/' + (group ? 'groups' : 'users') + '/' + peer + '/messages', id })
-    return l
+    // Reuse the exact original packet, including its timestamp, after a full inbox.
+    return async (blocked = false) => {
+      const before = await inspect()
+      await emit(packet)
+      const after = await inspect()
+      if (blocked) {
+        assert.equal(before.letters.length, 60)
+        assert.deepEqual(after.letters, before.letters)
+        assert.equal(after.discarded, before.discarded + 1)
+        assert.equal(after.replayed, before.replayed)
+        assert.equal(after.capacity.rejected, (before.capacity?.rejected ?? 0) + 1)
+        return
+      }
+      const fresh = after.letters.filter((x) => !before.letters.some((y) => y.id === x.id))
+      assert.equal(fresh.length, 1)
+      const [l] = fresh
+      assert.deepEqual(
+        [l.author, l.peer, l.group, l.platform, l.text, l.state, l.demo],
+        [author, peer, group, 'qq', text, 'pending', false],
+      )
+      assert.ok(!received.has(l.id))
+      packets.set(l.id, packet)
+      received.set(l.id, { path: '/v2/' + (group ? 'groups' : 'users') + '/' + peer + '/messages', id })
+      return l
+    }
+  }
+  const add = (...args) => delivery(...args)()
+  async function fill() {
+    const n = (await inspect()).letters.length
+    for (let i = n; i < 60; i++) await add('FILL_' + i)
   }
   async function check(target, content) {
     const sent = await output()
@@ -144,5 +161,5 @@ export async function qqWindow({ app, ipc, page, inspect }, wide = false) {
       () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
     )
   }
-  return { add, check, output, replay, next, drop, release, connect }
+  return { add, delivery, fill, check, output, replay, next, drop, release, connect }
 }

@@ -121,6 +121,11 @@ test('移出核对拒绝空清单、混选、重复、版本变化、草稿和�
   assert.ok(!canConfirmRemoval(box, { a: ' ' }, now, selection))
   assert.ok(!canConfirmRemoval(box, { b: '发一半' }, now, selection))
   assert.ok(!canConfirmRemoval({ ...box, version: 8 }, {}, now, selection))
+  const counters = { ...box, version: 9, removalVersion: 7, discarded: 1, replayed: 1 }
+  assert.ok(canConfirmRemoval(counters, {}, now, selection))
+  for (const version of [6, 7.5, 10, NaN])
+    assert.ok(!canConfirmRemoval(counters, {}, now, { ...selection, version }))
+  assert.ok(!canConfirmRemoval(counters, { a: '新草稿' }, now, selection))
   for (const update of [
     { state: 'unknown' },
     { state: 'sending' },

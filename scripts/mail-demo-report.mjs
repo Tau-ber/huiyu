@@ -6,9 +6,9 @@ import { join, resolve } from 'node:path'
 export function saveTour(
   slides,
   subject,
-  { reconnect, expiry, quiet, relay, inflight, pair, twins, authors, receipts },
+  { reconnect, expiry, quiet, relay, inflight, pair, twins, authors, receipts, capacity },
 ) {
-  const heading = receipts
+  const topic = receipts
     ? '没有回执，还要再发吗'
     : authors
       ? '同一句话，回复给谁'
@@ -27,6 +27,7 @@ export function saveTour(
                   : reconnect
                     ? '四封信 · 断线再连接'
                     : '同名的四封信'
+  const heading = capacity ? '第 61 封信，谁来让位' : topic
   const folder = mkdtempSync(resolve(import.meta.dirname, '../.tmp/mail-tour-'))
   const trace = slides.map(({ image, ...step }) => step)
   writeFileSync(join(folder, 'steps.json'), JSON.stringify({ subject, steps: trace }, null, 2) + '\n')
@@ -88,7 +89,7 @@ dialog img{width:1180px;max-width:none}
 <div id="track" aria-hidden="true"></div>
 <section>
 <figure><button id="expand" aria-label="放大本步实测截图"><img id="shot" width="1180" style="height:auto" alt=""></button>
-<figcaption>本机实测截图 · 点击放大，按 Esc 返回。${authors || receipts ? 'QQ 网关在本机模拟，未连接真实账号。' : '演示只使用合成消息和屏幕旋钮。'}</figcaption></figure>
+<figcaption>本机实测截图 · 点击放大，按 Esc 返回。${authors || receipts || capacity ? 'QQ 网关在本机模拟，未连接真实账号。' : '演示只使用合成消息和屏幕旋钮。'}</figcaption></figure>
 <article>
 <div aria-live="polite">
 <div class="line"><span id="page"></span><small>连续操作记录</small></div>
@@ -130,6 +131,7 @@ function show(i){
   get('clock').hidden=!step.clock&&!step.delivery
   if(step.delivery){
     get('clock').textContent='模拟 QQ · 提交回复 '+step.delivery.sent+' 次 · 拦截重投 '+step.delivery.blocked+' 次'
+    if(step.delivery.rejected!==undefined)get('clock').textContent+=' · 满箱未收 '+step.delivery.rejected+' 次 · 自动让位 '+step.delivery.replaced+' 次'
   }else if(step.clock?.sidebar && step.clock.urgent===undefined){
     get('clock').textContent='模拟时钟 · '+(step.clock.offset===0?'全局恢复时点':'全局恢复前 15 分钟')+' · 侧栏 '+step.clock.sidebar
   }else if(step.clock){

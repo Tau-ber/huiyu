@@ -1,4 +1,11 @@
-import { inboxLimit, platforms, type Inbox, type Letter, type Platform } from './social'
+import {
+  inboxLimit,
+  matchesRemovalVersion,
+  platforms,
+  type Inbox,
+  type Letter,
+  type Platform,
+} from './social'
 import { canClear, defaults, pending, resultList, type Filters } from './inbox'
 import { sameIdentity } from './mail-dial'
 
@@ -58,6 +65,7 @@ export function backlog(
   return {
     free,
     clearable,
+    nextReplacement: free ? undefined : letters.findLast(canClear),
     rows,
     oldest: waiting[0],
     earliest: expiring[0],
@@ -77,7 +85,12 @@ export function canConfirmRemoval(
   blocked?: ReadonlySet<string>,
 ) {
   const { letters, version, demo } = selection
-  if (box.version !== version || !letters.length || letters.length > inboxLimit) return false
+  if (
+    !matchesRemovalVersion(version, box.version, box.removalVersion) ||
+    !letters.length ||
+    letters.length > inboxLimit
+  )
+    return false
   const valid = new Map(eligible(box, drafts, now, blocked).map((m) => [m.id, m]))
   for (const original of letters) {
     const current = original && valid.get(original.id)

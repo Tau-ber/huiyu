@@ -428,3 +428,86 @@ test('三平台外部编号和正文相同，重连后不可复用旧清单，�
   assert.equal(f.counts.length, notices + 1)
   assert.deepEqual(f.sent, [])
 })
+
+test('同秒同文按收件顺序让位，满箱拒收可再投，已尝试的原信不占新位置', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() })
+  const f = fixture(t)
+  await f.online()
+  const text = '明天见'
+  const deliver = (key: string) => f.deliver(key, { text })
+  f.deliver('a', {
+    text,
+    reply: async () => {
+      throw new Error('没有回执')
+    },
+  })
+  deliver('b')
+  const [b, a] = f.read().letters
+  assert.equal(a.at, b.at)
+  assert.ok((await f.execute(await f.preview(a.id))).error)
+  for (let i = 2; i < inboxLimit; i++) deliver('keep-' + i)
+  const full = f.read()
+  const kept = full.letters.slice(0, -2)
+  deliver('retry')
+  assert.deepEqual(f.read().letters, full.letters)
+  assert.deepEqual(f.read().capacity, { rejected: 1, replaced: 0 })
+  await f.run(await f.preview(b.id))
+  await f.run({ op: 'reviewReply', id: a.id, checked: true, outcome: 'missing' })
+  deliver('retry')
+  const first = f.read().letters
+  assert.equal(first[0].arrival, inboxLimit + 1)
+  assert.deepEqual(first.slice(1), [...kept, { ...b, state: 'sent', answer: '已核对' }])
+  deliver('a')
+  assert.deepEqual(f.read().letters, first)
+  deliver('next')
+  deliver('b')
+  deliver('retry')
+  const box = f.read()
+  assert.equal(box.letters[0].arrival, inboxLimit + 2)
+  assert.deepEqual(box.letters.slice(1), [first[0], ...kept])
+  const stats = box.links.find((l) => l.platform === 'qq')!.stats!
+  assert.deepEqual([stats.received, stats.sent, stats.discarded, stats.replayed], [62, 1, 1, 2])
+  assert.deepEqual([box.discarded, box.replayed], [1, 2])
+  assert.deepEqual(box.capacity, { rejected: 1, replaced: 2 })
+  const badge = f.counts.at(-1)!
+  assert.deepEqual([badge.full, badge.pending, badge.unknown], [true, inboxLimit, 0])
+  assert.deepEqual(f.sent, ['已核对'])
+})
+
+test('只有统计变化可沿用移出清单，真实收件、跨过期时刻和旧清单重用均拒绝', async (t) => {
+  const now = Date.now()
+  t.mock.timers.enable({ apis: ['Date'], now })
+  const f = fixture(t)
+  await f.online()
+  f.deliver('deadline', { expiresAt: now + 60000 })
+  f.deliver('first')
+  f.deliver('second')
+  const box = f.read()
+  const [a, b] = box.letters
+  const drop = (version: number, id: string): SocialCommand => ({
+    op: 'discardPending',
+    version,
+    ids: [id],
+  })
+  f.deliver('bad', { text: '' })
+  const ignored = f.read()
+  assert.equal(ignored.version, box.version + 1)
+  assert.equal(ignored.discarded, 1)
+  assert.equal(ignored.capacity, undefined)
+  for (const v of [box.version - 1, box.version + 0.5, ignored.version + 1])
+    assert.ok((await f.execute(drop(v, a.id))).error)
+  await f.run(drop(box.version, a.id))
+  assert.ok((await f.execute(drop(ignored.version, b.id))).error)
+  const previous = f.read().version
+  f.deliver('new')
+  assert.ok((await f.execute(drop(previous, b.id))).error)
+  const latest = f.read().version
+  t.mock.timers.setTime(now + 60000)
+  f.deliver('bad', { text: '' })
+  assert.ok((await f.execute(drop(latest, b.id))).error)
+  assert.deepEqual(
+    f.read().letters.map((l) => l.arrival),
+    [4, 2, 1],
+  )
+  assert.ok(f.read().letters.at(-1)?.expired)
+})

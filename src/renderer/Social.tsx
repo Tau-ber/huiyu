@@ -527,6 +527,11 @@ export default function Mailbox({
                 {error}
               </p>
             )}
+            {opened && !message && (
+              <div className="outside-filter row" role="status">
+                当前来信已移除，请从收件箱重新选择。
+              </div>
+            )}
             {message && !list.some((l) => l.id === message.id) && (
               <div className="outside-filter row" role="status">
                 <span className="grow">当前来信不在筛选结果中</span>
@@ -617,7 +622,7 @@ export default function Mailbox({
         <LockSimple /> 来信仅在本次运行保留，最多 {inboxLimit}{' '}
         条。断开会清空该平台来信。关闭此页会取消配对，已连接的平台继续接收。
         {box?.replayed ? ' 已拦截 ' + box.replayed + ' 次重复来信。' : ''}
-        {box?.discarded ? ' 已忽略 ' + box.discarded + ' 条超限或无效来信。' : ''}
+        {box?.discarded ? ' 已忽略 ' + box.discarded + ' 次超限或无效投递。' : ''}
       </small>
     </Modal>
   )

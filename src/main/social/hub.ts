@@ -12,6 +12,7 @@ import {
   socialLimit,
   socialCount,
   replacementId,
+  matchesRemovalVersion,
   urgentWindow,
   type LinkStats,
   inboxLimit,
@@ -78,6 +79,8 @@ export class SocialHub {
   private rows = new Map<string, Row>()
   private ticket?: Ticket
   private version = 0
+  private removalVersion = 0
+  private capacity = { rejected: 0, replaced: 0 }
   private arrivals = 0
   private discardedByPlatform: Record<Platform, number> = { qq: 0, weixin: 0, telegram: 0 }
   private get discarded() {
@@ -115,6 +118,8 @@ export class SocialHub {
     })
     return {
       version: this.version,
+      ...(this.removalVersion !== this.version && { removalVersion: this.removalVersion }),
+      ...((this.capacity.rejected || this.capacity.replaced) && { capacity: { ...this.capacity } }),
       links,
       letters: [...this.rows.values()].reverse().map((r) => ({ ...r.view })),
       discarded: this.discarded,
@@ -169,10 +174,13 @@ export class SocialHub {
     )
     this.expiryTimer.unref()
   }
-  private change(now = Date.now()) {
+  private change(now = Date.now(), countersOnly = false) {
     if (this.closed) return
-    this.scheduleExpiry(now)
+    // A counter update may itself cross a deadline before the timer fires.
+    const invalidate = !countersOnly || now >= this.deadline || now < this.urgentSince
+    if (invalidate) this.scheduleExpiry(now)
     this.version++
+    if (invalidate) this.removalVersion = this.version
     this.notify(this.counts(now))
   }
   badge() {
@@ -245,7 +253,7 @@ export class SocialHub {
     ) {
       this.discardedByPlatform[platform]++
       l.stats.discarded++
-      this.change()
+      this.change(Date.now(), true)
       return
     }
     const stamp =
@@ -257,7 +265,7 @@ export class SocialHub {
     if (stamp && this.attempts.has(stamp)) {
       this.replayed++
       l.stats.replayed++
-      this.change()
+      this.change(Date.now(), true)
       return
     }
     if (l.seen.has(key) || [...this.rows.values()].some((r) => r.link === l && r.incoming.key === key))
@@ -270,10 +278,12 @@ export class SocialHub {
           throw new UserIssue('收件箱已满，未添加模拟来信。请先处理或移除一条消息再试。')
         this.discardedByPlatform[platform]++
         l.stats.discarded++
-        this.change()
+        this.capacity.rejected++
+        this.change(Date.now(), true)
         return
       }
       this.remove(old.view.id)
+      this.capacity.replaced++
     }
     // Over-capacity items can be admitted if the provider retries after cleanup.
     l.seen.add(key)
@@ -716,7 +726,10 @@ export class SocialHub {
           demo ??= view.demo
           requireThat(demo === view.demo, '模拟来信与平台来信需要分开核对。')
         }
-        requireThat(version === this.version, '收件箱已变化，请重新核对后再移出。')
+        requireThat(
+          matchesRemovalVersion(version, this.version, this.removalVersion),
+          '收件箱已变化，请重新核对后再移出。',
+        )
         for (const id of ids) this.remove(id)
         this.change()
         return {}

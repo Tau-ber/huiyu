@@ -131,12 +131,24 @@ export function Backlog({ box, now, drafts, jump, readInbox, blockedIds, discard
               <i style={{ width: (data.clearable * 100) / inboxLimit + '%' }} />
             </div>
             <small>
-              {blocked
-                ? '已满，没有可自动腾出的位置。请先处理待办，后续来信可能被忽略。'
-                : data.clearable
-                  ? '新来信可自动替换已处理项，也可点下方数字查看后清理。'
-                  : '三个平台共用收件箱。收到回复回执后，对应来信可自动让位。'}
+              {data.nextReplacement ? (
+                <>
+                  新信到达时，最先让位的是 {botName[data.nextReplacement.platform]}{' '}
+                  <MailNumber value={data.nextReplacement.arrival} />。
+                </>
+              ) : blocked ? (
+                '已满，没有可自动腾出的位置。请先处理待办，后续来信可能被忽略。'
+              ) : data.clearable ? (
+                '新来信可自动替换已处理项，也可点下方数字查看后清理。'
+              ) : (
+                '三个平台共用收件箱。收到回复回执后，对应来信可自动让位。'
+              )}
             </small>
+            {box.capacity && (
+              <small className="backlog-history">
+                本次运行 · 满箱未收 {box.capacity.rejected} 次 · 自动让位 {box.capacity.replaced} 次
+              </small>
+            )}
           </section>
           <div className="backlog-jumps">
             <button

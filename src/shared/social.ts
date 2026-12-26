@@ -64,8 +64,15 @@ export interface Letter {
 export function replacementId(m: Letter) {
   return m.state === 'reviewed' ? m.id + '/' + m.outcome : m.id
 }
+// Only ignored deliveries and replay counters may advance between these versions.
+// This exception is specific to the reviewed batch of unanswered letters.
+export function matchesRemovalVersion(selected: number, current: number, lastChange = current) {
+  return Number.isSafeInteger(selected) && lastChange <= selected && selected <= current
+}
 export interface Inbox {
   version: number
+  removalVersion?: number
+  capacity?: { rejected: number; replaced: number }
   links: LinkView[]
   letters: Letter[]
   discarded: number

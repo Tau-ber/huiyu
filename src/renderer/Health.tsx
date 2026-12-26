@@ -87,7 +87,7 @@ export function Health({
           {[
             ['收到', stats?.received],
             ['已回复', stats?.sent],
-            ['忽略', stats?.discarded],
+            ['忽略次数', stats?.discarded],
             ['拦截重投', stats?.replayed],
           ].map(([label, value]) => (
             <span key={label}>
@@ -116,7 +116,7 @@ export function Health({
       <small className="health-scope">
         {reviewed > 0 && '人工核实不计入已回复。'}
         <LockSimple /> 仅查看本机记录，不发起请求。三个平台共用 {inboxLimit} 条容量，本次运行已忽略{' '}
-        {box.discarded} 条，已拦截 {box.replayed} 次重投。
+        {box.discarded} 次投递，已拦截 {box.replayed} 次重投。
       </small>
       <div className="row end">
         {rows.length > 0 && (

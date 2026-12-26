@@ -28,7 +28,7 @@ export function reminders(c: SocialCount) {
   if (c.full) list.push({ kind: 'full', label: '收件箱已满，新来信可能被忽略', action: '处理来信' })
   if (c.errors) list.push({ kind: 'errors', label: c.errors + ' 个社交平台连接中断', action: '查看诊断' })
   if (c.discarded)
-    list.push({ kind: 'discarded', label: '本次运行已忽略 ' + c.discarded + ' 条来信', action: '查看诊断' })
+    list.push({ kind: 'discarded', label: '本次运行已忽略 ' + c.discarded + ' 次投递', action: '查看诊断' })
   if (c.pending && !c.urgent && !c.full)
     list.push({ kind: 'pending', label: demo + c.pending + ' 条社交消息待回复', action: '打开收件箱' })
   return list
@@ -113,7 +113,7 @@ export function homeReminders(original: SocialCount, times: QuietTimes) {
         label = '收件箱已满，请处理 ' + botName[p] + ' 来信'
       if (kind === 'errors' && row.errors) label = botName[p] + ' 连接中断'
       if (kind === 'discarded' && row.discarded)
-        label = botName[p] + ' · 本次运行已忽略 ' + row.discarded + ' 条来信'
+        label = botName[p] + ' · 本次运行已忽略 ' + row.discarded + ' 次投递'
       if (kind === 'pending' && row.pending) label = prefix + ' · ' + row.pending + ' 条来信待回复'
       if (label) active.push({ ...item, platform: p, label })
     }
