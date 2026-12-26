@@ -434,6 +434,29 @@ test('回拨越过临期起点会产生新版本，同一批来信在窗口内�
   assert.equal(f.hub.badge().urgent, 0)
 })
 
+test('恢复时只额外给出计数有效区间，临期起点包含在内，到期时刻不含在内', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: fixed })
+  const f = fixture(t)
+  const l = await f.open()
+  assert.deepEqual(f.hub.windowBadge(), f.badge())
+  const start = fixed + 1000
+  const end = start + urgentWindow
+  l.deliver('first', { expiresAt: end })
+  l.deliver('second', { expiresAt: end + 1 })
+  assert.deepEqual(f.hub.windowBadge(), { ...f.badge(), validUntil: start })
+  t.mock.timers.setTime(start)
+  assert.deepEqual(f.hub.windowBadge(), { ...f.badge(), validFrom: start, validUntil: start + 1 })
+  t.mock.timers.setTime(start + 1)
+  assert.deepEqual(f.hub.windowBadge(), { ...f.badge(), validFrom: start + 1, validUntil: end })
+  t.mock.timers.setTime(start - 1)
+  assert.deepEqual(f.hub.windowBadge(), { ...f.badge(), validUntil: start })
+  t.mock.timers.setTime(end)
+  assert.deepEqual(f.hub.windowBadge(), { ...f.badge(), validFrom: start + 1, validUntil: end + 1 })
+  t.mock.timers.setTime(end + 1)
+  assert.deepEqual(f.hub.windowBadge(), f.badge())
+  assert.equal(f.badge().pending, 0)
+})
+
 test('读取角标不会用同一版本给出两种到期计数', async (t) => {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: fixed })
   const f = fixture(t)

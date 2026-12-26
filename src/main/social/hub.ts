@@ -189,6 +189,16 @@ export class SocialHub {
     this.checkTime(now)
     return this.counts(now)
   }
+  // Only direct window reads need the validity interval. The scheduled
+  // transition and the counters belong to the same synchronous sample.
+  windowBadge() {
+    const count = this.badge()
+    return {
+      ...count,
+      ...(Number.isFinite(this.urgentSince) && { validFrom: this.urgentSince }),
+      ...(Number.isFinite(this.deadline) && { validUntil: this.deadline }),
+    }
+  }
   private counts(now: number) {
     const letters = Array.from(this.rows.values(), (r) => r.view)
     const counts = socialCount(

@@ -285,8 +285,12 @@ export async function inboxReadGate({ app, page }) {
       const cleanup = gate.next === 'clearResult' || gate.next === 'clearRequest'
       const single = gate.next === 'discardRequest' || gate.next === 'discardResult'
       const reconnect = gate.next === 'reconnectRequest' || gate.next === 'reconnectResult'
+      if (c.op === 'badge' && gate.next === 'secondBadge') {
+        gate.next = 'badge'
+        return handler(event, c)
+      }
       const target =
-        gate.next === 'badge'
+        gate.next === 'badge' || gate.next === 'secondBadge'
           ? 'badge'
           : review
             ? 'reviewReply'

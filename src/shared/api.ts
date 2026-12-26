@@ -194,7 +194,7 @@ export type Result = {
 }
 export type Update = State | { version: number; row: string; room: string; content: string }
 export type API = {
-  socialBadge: () => Promise<SocialCount>
+  socialBadge: () => Promise<SocialCount & { validFrom?: number; validUntil?: number }>
   social: (c: SocialCommand) => Promise<SocialResult>
   onSocial: (cb: (v: SocialCount) => void) => () => void
   run: (command: Command) => Promise<Result>

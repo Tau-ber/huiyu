@@ -112,13 +112,21 @@ export function SocialEntry({
           if (disposed) return
           reading = false
           const at = Date.now()
-          if (again || at < now || fresh.version < Math.max(totals.version, recovered.version)) {
+          // Even the second response can cross an expiry or the start of
+          // the ten-minute warning while its newer push is still queued.
+          if (
+            again ||
+            at < now ||
+            (fresh.validFrom !== undefined && at < fresh.validFrom) ||
+            (fresh.validUntil !== undefined && at >= fresh.validUntil) ||
+            fresh.version < Math.max(totals.version, recovered.version)
+          ) {
             again = false
             timer = window.setTimeout(check, 100)
             return
           }
           updateIfNew(fresh)
-          mute((previous) => (previous === times ? due(previous, now) : previous))
+          mute((previous) => (previous === times ? due(previous, at) : previous))
         })
         .catch(() => {
           if (disposed) return

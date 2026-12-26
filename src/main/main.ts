@@ -68,7 +68,7 @@ else {
           event.senderFrame.url !== home
         )
           throw Error('无效来源')
-        if (c.op === 'badge') return hub.badge()
+        if (c.op === 'badge') return hub.windowBadge()
         if (archiveBusy(engine.store) && ['draft', 'confirm'].includes(c.op))
           return { inbox: hub.snapshot(), error: '备份处理中，请稍后重试。' }
         return hub.run(c)
