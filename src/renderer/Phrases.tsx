@@ -45,7 +45,7 @@ function Trigger({ scope, input, value, write, disabled, dialDraft, canUndoSugge
   function read() {
     const el = input.current
     if (el && !disabled && !el.disabled && !range && el.value === value)
-      return { value, start: el.selectionStart, end: el.selectionEnd }
+      return { value, start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection }
   }
   function show() {
     select(read())
@@ -87,7 +87,7 @@ function Trigger({ scope, input, value, write, disabled, dialDraft, canUndoSugge
     const el = input.current
     if (el && el.value === next.value && !el.disabled) {
       el.focus()
-      el.setSelectionRange(next.start, next.end)
+      el.setSelectionRange(next.start, next.end, next.direction)
     }
   }
   // Restore the caret during the same commit as the controlled textarea.

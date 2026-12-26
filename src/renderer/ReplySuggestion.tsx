@@ -156,7 +156,7 @@ export function ReplySuggestion({
           }
         }}
       >
-        <div className="clip suggestion-to" title={recipient}>
+        <div className="suggestion-to" title={recipient}>
           {recipient}
         </div>
         <div className="suggestion-columns">

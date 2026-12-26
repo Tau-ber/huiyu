@@ -1,4 +1,5 @@
-// One profile, one window. Only the visible controls create or modify messages.
+// One profile, one window. Controls drive edits and replies. The authors tour
+// adds incoming QQ events through an in-memory transport.
 // Inspection reads and click counters never choose a recipient or reply.
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -9,17 +10,28 @@ import { quietStatus } from './quiet-electron.mjs'
 import { inboxReadGate, setMailTime, wakeAndWait } from './mail-fixture.mjs'
 import { suggestionFixture } from './suggestion-fixture.mjs'
 import { twinChecks } from './twin-checks.mjs'
+import { authorTour } from './author-tour.mjs'
 import { saveTour } from './mail-demo-report.mjs'
 
 const options = process.argv.slice(2)
 assert.ok(
   new Set(options).size === options.length &&
     options.filter((x) =>
-      ['--expiry', '--reconnect', '--quiet', '--relay', '--inflight', '--pair', '--twins'].includes(x),
+      [
+        '--expiry',
+        '--reconnect',
+        '--quiet',
+        '--relay',
+        '--inflight',
+        '--pair',
+        '--twins',
+        '--authors',
+      ].includes(x),
     ).length <= 1 &&
     options.every(
       (arg, i) =>
         arg === '--report' ||
+        arg === '--authors' ||
         arg === '--twins' ||
         arg === '--pair' ||
         arg === '--inflight' ||
@@ -29,7 +41,7 @@ assert.ok(
         arg === '--reconnect' ||
         (i === 0 && arg === '--packaged'),
     ),
-  '用法 node scripts/verify-mail-demo.mjs [--packaged] [--report] [--reconnect | --expiry | --quiet | --relay | --inflight | --pair | --twins]',
+  '用法 node scripts/verify-mail-demo.mjs [--packaged] [--report] [--reconnect | --expiry | --quiet | --relay | --inflight | --pair | --twins | --authors]',
 )
 const report = options.includes('--report')
 const reconnect = options.includes('--reconnect')
@@ -37,9 +49,10 @@ const expiry = options.includes('--expiry')
 const quiet = options.includes('--quiet')
 const relay = options.includes('--relay')
 const inflight = options.includes('--inflight')
+const authors = options.includes('--authors')
 const twins = options.includes('--twins')
 const pair = options.includes('--pair')
-const extended = reconnect || expiry || quiet || relay || inflight || pair || twins
+const extended = reconnect || expiry || quiet || relay || inflight || pair || twins || authors
 const slides = []
 let subject = '开发版'
 await offlineWindow('mail-demo', async (ctx) => {
@@ -88,7 +101,7 @@ await offlineWindow('mail-demo', async (ctx) => {
     (await log.ops()).filter(
       (op) =>
         !['read', 'cancel'].includes(op) &&
-        !((relay || quiet || inflight || pair || twins) && op === 'badge'),
+        !((relay || quiet || inflight || pair || twins || authors) && op === 'badge'),
     )
   const status = page.getByLabel('筛选状态', { exact: true })
   const clear = q('.clear-done')
@@ -122,8 +135,9 @@ await offlineWindow('mail-demo', async (ctx) => {
     assert.ok(
       box.letters.every(
         (l) =>
-          l.demo &&
-          l.author === '小禾' &&
+          (authors && l.platform === 'qq'
+            ? !l.demo && ['小禾 · MEMBER_A', '阿远 · MEMBER_B'].includes(l.author)
+            : l.demo && l.author === '小禾') &&
           !l.working &&
           (!l.expired || (extended && l.platform === (relay ? 'weixin' : 'qq'))),
       ),
@@ -177,7 +191,11 @@ await offlineWindow('mail-demo', async (ctx) => {
   }
   console.log(
     '全箱 · 总数 / 待回复 / 待核实 / 已核实 / 已回复' +
-      (expiry || quiet ? ' / 已过期' : reconnect || relay || inflight || pair || twins ? ' / 已失效' : ''),
+      (expiry || quiet
+        ? ' / 已过期'
+        : reconnect || relay || inflight || pair || twins || authors
+          ? ' / 已失效'
+          : ''),
   )
   assert.deepEqual((await inspect()).letters, [])
   const initial = await m.read()
@@ -210,6 +228,18 @@ await offlineWindow('mail-demo', async (ctx) => {
     sent,
     [],
   )
+  if (authors) {
+    const end = await authorTour(ctx, log, slide)
+    await close()
+    const final = await m.read()
+    assert.equal(final.virtual, true)
+    assert.deepEqual(final.mapping, initial.mapping)
+    assert.deepEqual(await inspect(), end)
+    await inputs.dispose()
+    await log.restore()
+    await quietStatus(app)
+    return
+  }
   await openDemo('QQ 机器人')
   await controls(qq, 'qq', '')
   await draft().fill(draftQQ)
@@ -1901,21 +1931,23 @@ await offlineWindow('mail-demo', async (ctx) => {
     await finish(fresh, done, ['demoDrop', 'reviewReply', 'demo'])
   }
 })
-if (report) saveTour(slides, subject, { reconnect, expiry, quiet, relay, inflight, pair, twins })
+if (report) saveTour(slides, subject, { reconnect, expiry, quiet, relay, inflight, pair, twins, authors })
 console.log(
-  twins
-    ? '通过 · 同名同文的 QQ 群聊保存失败，只清已核实的私聊，回到原群重选保存，旧回包未复活私聊，两份草稿都在，无补发'
-    : pair
-      ? '通过 · 从首页交错核实微信和 QQ，后提交的先完成，待核实从两条到一条再到零，筛选与旋钮定位原尝试，群稿不变，无补发'
-      : inflight
-        ? '通过 · 同箱两次重连，旧保存到达时原信已移除，旧拟稿到达时新稿正在改写，新信、微信及桌面输入独立，无补发'
-        : relay
-          ? '通过 · 取消与重连逐项核对，微信同名同文同数新信不继承旧稿，迟到计数不回退，旋钮核对原尝试和群稿，无补发'
-          : quiet
-            ? '通过 · 静音中收信，双计时与群聊截止同刻，隐藏后重复唤醒、实际打开对象和两份有效草稿一致，无补发'
-            : expiry
-              ? '通过 · 同箱三次到期，旧确认和未采用改写退出，旋钮连按未开邻信，微信、待核实、已回复和桌面输入保留'
-              : reconnect
-                ? '通过 · 断线后取消不清信，核实后重新确认，仅替换两封 QQ。新旧同文不串稿，其他平台及桌面输入完整，旋钮七格按六次，无补发'
-                : '通过 · 单窗口四封同名来信，旋钮转四格按三次。一次无回执、一次人工核实、只清一封，未重发，三封记录与三份草稿完整',
+  authors
+    ? '通过 · 同群新成员插入，拟稿撤销和私聊迟到结果均未串信，取消零回复，模拟网关仅收到原群原信一次，三份其他草稿完整'
+    : twins
+      ? '通过 · 同名同文的 QQ 群聊保存失败，只清已核实的私聊，回到原群重选保存，旧回包未复活私聊，两份草稿都在，无补发'
+      : pair
+        ? '通过 · 从首页交错核实微信和 QQ，后提交的先完成，待核实从两条到一条再到零，筛选与旋钮定位原尝试，群稿不变，无补发'
+        : inflight
+          ? '通过 · 同箱两次重连，旧保存到达时原信已移除，旧拟稿到达时新稿正在改写，新信、微信及桌面输入独立，无补发'
+          : relay
+            ? '通过 · 取消与重连逐项核对，微信同名同文同数新信不继承旧稿，迟到计数不回退，旋钮核对原尝试和群稿，无补发'
+            : quiet
+              ? '通过 · 静音中收信，双计时与群聊截止同刻，隐藏后重复唤醒、实际打开对象和两份有效草稿一致，无补发'
+              : expiry
+                ? '通过 · 同箱三次到期，旧确认和未采用改写退出，旋钮连按未开邻信，微信、待核实、已回复和桌面输入保留'
+                : reconnect
+                  ? '通过 · 断线后取消不清信，核实后重新确认，仅替换两封 QQ。新旧同文不串稿，其他平台及桌面输入完整，旋钮七格按六次，无补发'
+                  : '通过 · 单窗口四封同名来信，旋钮转四格按三次。一次无回执、一次人工核实、只清一封，未重发，三封记录与三份草稿完整',
 )

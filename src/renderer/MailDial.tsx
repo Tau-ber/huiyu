@@ -347,7 +347,9 @@ export function MailDial({
                   <Mark p={item.platform} />
                   <span className="grow">
                     <span className="row">
-                      <strong className="clip grow">{item.author}</strong>
+                      <strong className="clip grow" title={item.author}>
+                        {item.author}
+                      </strong>
                       <small className={item.soon || item.unknown ? 'attention' : ''}>
                         {item.unknown ? reviewLabel(item.id) : hint(item, now)}
                       </small>

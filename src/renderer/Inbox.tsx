@@ -252,7 +252,9 @@ export function InboxList({
               }}
             >
               <span className="row">
-                <strong className="clip grow">{m.author}</strong>
+                <strong className="clip grow" title={m.author}>
+                  {m.author}
+                </strong>
                 <Status m={m} now={now} draft={drafts[m.id]} />
               </span>
               <small className="clip">

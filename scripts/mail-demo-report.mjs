@@ -3,22 +3,28 @@
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-export function saveTour(slides, subject, { reconnect, expiry, quiet, relay, inflight, pair, twins }) {
-  const heading = twins
-    ? '同一句话，私聊还是群聊'
-    : pair
-      ? '两条待核实，谁先完成'
-      : inflight
-        ? '三封同名信，两次重连'
-        : relay
-          ? '重连后的同名来信'
-          : quiet
-            ? '静音结束时的五封信'
-            : expiry
-              ? '四封信 · 唤醒后再核对'
-              : reconnect
-                ? '四封信 · 断线再连接'
-                : '同名的四封信'
+export function saveTour(
+  slides,
+  subject,
+  { reconnect, expiry, quiet, relay, inflight, pair, twins, authors },
+) {
+  const heading = authors
+    ? '同一句话，回复给谁'
+    : twins
+      ? '同一句话，私聊还是群聊'
+      : pair
+        ? '两条待核实，谁先完成'
+        : inflight
+          ? '三封同名信，两次重连'
+          : relay
+            ? '重连后的同名来信'
+            : quiet
+              ? '静音结束时的五封信'
+              : expiry
+                ? '四封信 · 唤醒后再核对'
+                : reconnect
+                  ? '四封信 · 断线再连接'
+                  : '同名的四封信'
   const folder = mkdtempSync(resolve(import.meta.dirname, '../.tmp/mail-tour-'))
   const trace = slides.map(({ image, ...step }) => step)
   writeFileSync(join(folder, 'steps.json'), JSON.stringify({ subject, steps: trace }, null, 2) + '\n')
@@ -80,7 +86,7 @@ dialog img{width:1180px;max-width:none}
 <div id="track" aria-hidden="true"></div>
 <section>
 <figure><button id="expand" aria-label="放大本步实测截图"><img id="shot" width="1180" style="height:auto" alt=""></button>
-<figcaption>本机实测截图 · 点击放大，按 Esc 返回。演示只使用合成消息和屏幕旋钮。</figcaption></figure>
+<figcaption>本机实测截图 · 点击放大，按 Esc 返回。${authors ? 'QQ 网关在本机模拟，未连接真实账号。' : '演示只使用合成消息和屏幕旋钮。'}</figcaption></figure>
 <article>
 <div aria-live="polite">
 <div class="line"><span id="page"></span><small>连续操作记录</small></div>

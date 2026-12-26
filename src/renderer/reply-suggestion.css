@@ -32,6 +32,8 @@ dialog[open]:has(> .compare-draft) {
   gap: 12px;
 }
 .suggestion-to {
+  overflow-wrap: anywhere;
+  flex-shrink: 0;
   color: var(--soft);
   font-size: 13px;
   padding-bottom: 12px;

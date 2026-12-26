@@ -36,7 +36,12 @@ export function phraseMatch(query: string) {
   }
 }
 
-export type DraftRange = { value: string; start: number; end: number }
+export type DraftRange = {
+  value: string
+  start: number
+  end: number
+  direction?: 'backward' | 'forward' | 'none'
+}
 export function insertText(range: DraftRange, text: string, limit: number) {
   const { value, start, end } = range
   const insidePair = (pos: number) =>
