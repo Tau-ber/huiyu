@@ -133,3 +133,5 @@ await offlineWindow(
     console.log('通过 · 按尝试文字检索与清理、重连核对与清空、平台网络零调用')
   },
 )
+
+await import('./verify-mail-demo.mjs')

@@ -46,6 +46,8 @@
     "verify:scope": "node scripts/smoke-scope.mjs --packaged",
     "verify:omit": "node scripts/smoke-omit.mjs --packaged",
     "verify:review": "node scripts/smoke-review.mjs --packaged",
+    "demo:inbox": "npm run build && node scripts/verify-mail-demo.mjs --report",
+    "verify:mail-demo": "node scripts/verify-mail-demo.mjs --packaged --report",
     "verify:quiet": "node scripts/smoke-quiet.mjs --packaged",
     "eval:overlap": "tsx scripts/eval-overlap.ts && tsx scripts/holdout-overlap.ts",
     "verify:mute": "node scripts/smoke-mute.mjs --packaged",
