@@ -297,7 +297,7 @@ await offlineWindow('review-retry', async (ctx) => {
       await g.held()
       await visible(q('.letter-check [role=status]'))
       await g.release()
-      await visible(q('.social-error').filter({ hasText: '本机测试未能保存核实结果' }))
+      await visible(q('.letter-check .social-error').filter({ hasText: '未能保存这条核实结果' }))
       assert.deepEqual(await inspect(), before)
       await count(1)
     }

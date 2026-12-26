@@ -37,6 +37,7 @@ import {
 } from '../shared/clear-preview'
 import { Modal } from './ui'
 import { Backlog } from './Backlog'
+import { useReviewSaves } from './ReviewSaves'
 import './inbox.css'
 
 export function useNow(letters?: Letter[]) {
@@ -84,7 +85,9 @@ function unavailableReason(m: Letter, now: number) {
 }
 
 function Status({ m, now, draft }: { m: Letter; now: number; draft?: string }) {
-  if (m.state === 'unknown') return <small className="urgent">待核实</small>
+  const save = useReviewSaves().jobs.status(m)
+  if (m.state === 'unknown')
+    return <small className="urgent">{save === 'failed' ? '保存失败' : save ? '保存中' : '待核实'}</small>
   if (m.state === 'sending') return <small>发送中</small>
   if (m.state === 'sent') return <small>{m.demo ? '已模拟' : '已受理'}</small>
   if (m.state === 'reviewed') return <small>已核实</small>

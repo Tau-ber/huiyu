@@ -3,18 +3,20 @@
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-export function saveTour(slides, subject, { reconnect, expiry, quiet, relay, inflight }) {
-  const heading = inflight
-    ? '三封同名信，两次重连'
-    : relay
-      ? '重连后的同名来信'
-      : quiet
-        ? '静音结束时的五封信'
-        : expiry
-          ? '四封信 · 唤醒后再核对'
-          : reconnect
-            ? '四封信 · 断线再连接'
-            : '同名的四封信'
+export function saveTour(slides, subject, { reconnect, expiry, quiet, relay, inflight, pair }) {
+  const heading = pair
+    ? '两条待核实，谁先完成'
+    : inflight
+      ? '三封同名信，两次重连'
+      : relay
+        ? '重连后的同名来信'
+        : quiet
+          ? '静音结束时的五封信'
+          : expiry
+            ? '四封信 · 唤醒后再核对'
+            : reconnect
+              ? '四封信 · 断线再连接'
+              : '同名的四封信'
   const folder = mkdtempSync(resolve(import.meta.dirname, '../.tmp/mail-tour-'))
   const trace = slides.map(({ image, ...step }) => step)
   writeFileSync(join(folder, 'steps.json'), JSON.stringify({ subject, steps: trace }, null, 2) + '\n')

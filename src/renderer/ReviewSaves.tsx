@@ -1,30 +1,33 @@
-import { createContext, useContext, useRef, useState, type ReactNode } from 'react'
-import type { ReviewOutcome } from '../shared/social'
+import { createContext, useContext, useReducer, useState, type ReactNode } from 'react'
+import type { Inbox, Letter, ReviewOutcome, SocialResult } from '../shared/social'
+import { ReviewJobs } from '../shared/review-jobs'
 
-type Saving = ReadonlyMap<string, ReviewOutcome>
 const Saves = createContext<{
-  pending: Saving
-  run: (id: string, choice: ReviewOutcome, submit: () => Promise<unknown>) => Promise<void>
+  jobs: ReviewJobs
+  observe: (box: Inbox) => void
+  run: (m: Letter, choice: ReviewOutcome, submit: () => Promise<SocialResult | undefined>) => Promise<void>
 }>(null!)
 
-// Outlive a letter and the mailbox. Never retain the text, attempt or reply.
+// The inbox can close or change selection while either platform is saving.
 export function ReviewSaves({ children }: { children: ReactNode }) {
-  const active = useRef(new Map<string, ReviewOutcome>())
-  const [pending, update] = useState<Saving>(() => new Map())
-  async function run(id: string, choice: ReviewOutcome, submit: () => Promise<unknown>) {
-    // React may still be rendering the first click when another one arrives.
-    const jobs = active.current
-    if (jobs.has(id)) return
-    jobs.set(id, choice)
-    update(new Map(jobs))
+  const [jobs] = useState(() => new ReviewJobs())
+  const [, refresh] = useReducer((n: number) => n + 1, 0)
+  function observe(box: Inbox) {
+    if (jobs.observe(box)) refresh()
+  }
+  async function run(m: Letter, choice: ReviewOutcome, submit: () => Promise<SocialResult | undefined>) {
+    const finish = jobs.begin(m, choice)
+    if (!finish) return
+    refresh()
+    let saved = false
     try {
-      await submit()
+      saved = !!(await submit())
     } finally {
-      jobs.delete(id)
-      update(new Map(jobs))
+      finish(saved)
+      refresh()
     }
   }
-  return <Saves.Provider value={{ pending, run }}>{children}</Saves.Provider>
+  return <Saves.Provider value={{ jobs, observe, run }}>{children}</Saves.Provider>
 }
 
 export function useReviewSaves() {

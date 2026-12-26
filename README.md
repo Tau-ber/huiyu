@@ -48,6 +48,8 @@ npm start
 
 [跟着做一次「同名的四封信」](docs/MAIL-DEMO.md) · 用虚拟旋钮跨平台改稿，处理一条没有回执的模拟回复，再只清理指定记录。源码环境运行 `npm run demo:inbox` 可生成本次操作的离线图解。运行 `npm run demo:inbox -- --reconnect` 可改走[断线重连路线](docs/MAIL-DEMO.md#断线后手动重连)，核对 QQ 的同文新信和保留下来的微信草稿。
 
+[两条待核实，谁先完成](docs/MAIL-DEMO.md#两条待核实谁先完成) · 运行 `npm run demo:inbox -- --pair`。从首页进入，先保存微信，后保存 QQ。观察 QQ 先完成时，如何从群聊草稿用旋钮找回剩下的微信记录。
+
 [三封同名信，两次重连](docs/MAIL-DEMO.md#三封同名信两次重连) · 运行 `npm run demo:inbox -- --inflight`。用 20 步查看保存中的核实、迟到的本地拟稿和新信正在编辑的草稿，最后用旋钮找回微信原稿。
 
 [重连后的同名来信](docs/MAIL-DEMO.md#重连后的同名来信) · 运行 `npm run demo:inbox -- --relay`。看微信断线前后的两封同名来信，比较重连前后打开的草稿，再用虚拟旋钮找回 QQ 私聊和群稿。

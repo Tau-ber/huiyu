@@ -176,6 +176,8 @@ export async function inboxReadGate({ app, page }) {
       next: null,
       ops: [],
       calls: [],
+      reviews: new Map(),
+      completed: [],
       delayed: [],
       waiting: null,
       closed: [],
@@ -196,6 +198,28 @@ export async function inboxReadGate({ app, page }) {
       if (['draft', 'confirm', 'reply', 'reviewReply', 'demoDrop', 'demo'].includes(c.op))
         gate.calls.push({ op: c.op, id: c.id, platform: c.platform, replace: c.replaceIds })
       if (c.op === 'cancel') gate.closed.push(c.id)
+      // Hold reviews independently. 'result' commits before holding the response.
+      const slot = c.op === 'reviewReply' && gate.reviews.get(c.id)
+      if (slot && !slot.started) {
+        slot.started = true
+        const run = async () => {
+          const response =
+            slot.mode === 'fail'
+              ? { ...(await handler(event, { op: 'read' })), error: '模拟保存前失败' }
+              : await handler(event, c)
+          gate.completed.push({ id: c.id, version: response.inbox.version, error: !!response.error })
+          return response
+        }
+        const result = slot.mode === 'result' ? await run() : undefined
+        await new Promise((resolve) => {
+          slot.resume = resolve
+        })
+        try {
+          return result ?? (await run())
+        } finally {
+          slot.done()
+        }
+      }
       const draft = gate.next === 'draft' || gate.next === 'draftError' || gate.next === 'draftRequest'
       const review = ['reviewRequest', 'reviewResult', 'reviewError'].includes(gate.next)
       const cleanup = gate.next === 'clearResult' || gate.next === 'clearRequest'
@@ -312,7 +336,56 @@ export async function inboxReadGate({ app, page }) {
   const heldBadge = () => app.evaluate(() => globalThis.mailTest.badge)
   const calls = () => app.evaluate(() => globalThis.mailTest.calls)
   const delayed = () => app.evaluate(() => globalThis.mailTest.delayed)
-  return { gate, ops, held, release, restore, closedLetters, heldBadge, calls, delayed }
+  const pauseReview = async (id, mode = 'request') => {
+    assert.ok(['request', 'fail', 'result'].includes(mode))
+    await app.evaluate(
+      (_, { id, mode }) => {
+        const slots = globalThis.mailTest.reviews
+        if (slots.has(id)) throw Error('重复挂起')
+        const slot = { mode }
+        slot.finished = new Promise((resolve) => {
+          slot.done = resolve
+        })
+        slots.set(id, slot)
+      },
+      { id, mode },
+    )
+    return {
+      held: async () => {
+        const end = Date.now() + 5000
+        while (!(await app.evaluate((_, id) => !!globalThis.mailTest.reviews.get(id)?.resume, id))) {
+          assert.ok(Date.now() < end, '没有收到原信核实请求')
+          await new Promise((done) => setTimeout(done, 20))
+        }
+      },
+      release: async () => {
+        await app.evaluate(async (_, id) => {
+          const slots = globalThis.mailTest.reviews
+          const slot = slots.get(id)
+          slot.resume()
+          await slot.finished
+          slots.delete(id)
+        }, id)
+        await page.evaluate(
+          () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+        )
+      },
+    }
+  }
+  const completed = () => app.evaluate(() => globalThis.mailTest.completed)
+  return {
+    gate,
+    ops,
+    held,
+    release,
+    restore,
+    closedLetters,
+    heldBadge,
+    calls,
+    delayed,
+    pauseReview,
+    completed,
+  }
 }
 
 export function mailControlFit(scope) {

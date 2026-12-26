@@ -33,6 +33,7 @@ import { botName, platforms, type Platform, type Letter } from '../shared/social
 import { remaining } from '../shared/inbox'
 import { Dial, keepDialSelectionVisible } from './Dial'
 import { useApp } from './ui'
+import { useReviewSaves } from './ReviewSaves'
 import './mail-dial.css'
 
 const icons = { qq: ChatCircleDots, weixin: WechatLogo, telegram: TelegramLogo }
@@ -94,6 +95,7 @@ export function MailDial({
   read,
 }: Props) {
   const { s } = useApp()
+  const { jobs } = useReviewSaves()
   const modal = useRef<HTMLDialogElement>(null)
   const search = useRef<HTMLInputElement>(null)
   const list = useRef<HTMLDivElement>(null)
@@ -128,14 +130,15 @@ export function MailDial({
   }, [])
   useLayoutEffect(() => {
     if (selection === undefined && rows.length) {
-      pick((scope === allMail && rows.find((m) => m.id === initial)) || rows[0])
+      const first = scope.tag === 'unknown' ? jobs.first(rows) : rows[0]
+      pick((scope === allMail && rows.find((m) => m.id === initial)) || first)
     } else if (selection && !active) {
       pick(null)
       warn(changed)
     } else if (active) {
       cursor.current = active
     }
-  }, [rows, index, selection, initial, scope])
+  }, [rows, index, selection, initial, scope, jobs])
   useLayoutEffect(() => {
     const area = list.current
     return keepDialSelectionVisible(area, area?.children[index])

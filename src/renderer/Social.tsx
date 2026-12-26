@@ -102,6 +102,7 @@ export default function Mailbox({
   drafts: ReplyDrafts
   write: React.Dispatch<React.SetStateAction<ReplyDrafts>>
 }) {
+  const saves = useReviewSaves()
   const [box, setBox] = useState<Inbox>()
   const newest = useRef<Inbox>(undefined)
   const notified = useRef(version)
@@ -155,6 +156,7 @@ export default function Mailbox({
   const apply = (b: Inbox, verified = false) => {
     if (newest.current && newest.current.version > b.version) return
     newest.current = b
+    saves.observe(b)
     // Re-selecting a changed row must not make it the owner of the old editor.
     // Forget removed rows and retain at most the current inbox's identities.
     remember(
@@ -186,7 +188,8 @@ export default function Mailbox({
       }
       const time = Date.now()
       const candidates = resultList(b.letters, filter, visibleDrafts(b.letters, saved, time), time)
-      const start = destination === 'unknown' ? candidates[0] : candidates.find((x) => pending(x, time))
+      const start =
+        destination === 'unknown' ? saves.jobs.first(candidates) : candidates.find((x) => pending(x, time))
       if (start) {
         focus(start.id)
         select(start.platform)
@@ -260,12 +263,12 @@ export default function Mailbox({
       // Keep the inbox update, but drop obsolete previews and errors.
       if (draftOwner && !relevant()) return
       if (reply.error) {
-        if (relevant()) fail(reply.error)
+        if (command.op !== 'reviewReply' && relevant()) fail(reply.error)
         return
       }
       return reply
     } catch {
-      if (relevant()) fail('请检查连接后重试。')
+      if (command.op !== 'reviewReply' && relevant()) fail('请检查连接后重试。')
     }
   }
   const link = box?.links.find((l) => l.platform === active)
@@ -308,7 +311,8 @@ export default function Mailbox({
       urgentFirst: state === 'soon',
     }
     change(choice)
-    const first = resultList(box.letters, choice, drafts, Date.now())[0]
+    const rows = resultList(box.letters, choice, drafts, Date.now())
+    const first = unknown ? saves.jobs.first(rows) : rows[0]
     clean()
     select(p)
     if (first) view(first)
@@ -409,7 +413,7 @@ export default function Mailbox({
               <button
                 className="urgent"
                 onClick={() => {
-                  const first = box.letters.find((m) => m.state === 'unknown')
+                  const first = saves.jobs.first(box.letters.filter((m) => m.state === 'unknown'))
                   if (first) {
                     change({ ...defaults, status: 'unknown' })
                     view(first)
@@ -1380,7 +1384,8 @@ function LetterCheck({ m, act }: { m: Letter; act: Act }) {
   const [choice, choose] = useState<ReviewOutcome>()
   const [checked, check] = useState(false)
   const saves = useReviewSaves()
-  const saving = saves.pending.get(m.id)
+  const state = saves.jobs.status(m)
+  const saving = state !== 'failed' && state
   const localTime = (n?: number) =>
     n === undefined ? '' : new Date(n).toLocaleString('zh-CN', { hour12: false })
   const reviewed = m.state === 'reviewed'
@@ -1392,7 +1397,7 @@ function LetterCheck({ m, act }: { m: Letter; act: Act }) {
   const save = () => {
     if (!choice || !checked || saving || reviewed) return
     close()
-    void saves.run(m.id, choice, () => act({ op: 'reviewReply', id: m.id, checked: true, outcome: choice }))
+    void saves.run(m, choice, () => act({ op: 'reviewReply', id: m.id, checked: true, outcome: choice }))
   }
   return (
     <section tabIndex={-1} className={'letter-check' + (reviewed ? ' reviewed' : '')}>
@@ -1408,6 +1413,11 @@ function LetterCheck({ m, act }: { m: Letter; act: Act }) {
         <p role="status">正在保存「{reviewOutcomes[saving]}」，可以先查看其他来信。</p>
       ) : (
         <>
+          {state === 'failed' && (
+            <p className="social-error" role="alert">
+              未能保存这条核实结果。请核对原尝试，重新选择并勾选后再保存。
+            </p>
+          )}
           <p>
             {m.demo
               ? '在这里演练核实流程，没有联系真实用户。'
