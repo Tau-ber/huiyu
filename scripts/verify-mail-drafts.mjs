@@ -28,7 +28,7 @@ await offlineWindow('mail-drafts', async (ctx) => {
   const before = await m.read()
   assert.equal(before.service, 'demo')
   const qq = (await ipc({ op: 'demo', platform: 'qq' })).inbox.letters[0]
-  await ipc({ op: 'discard', id: qq.id })
+  await ipc({ op: 'discard', version: (await inspect()).version, id: qq.id })
   const direct = (await ipc({ op: 'demo', platform: 'weixin' })).inbox.letters[0]
   const group = await m.add('谁来安排周末的骑行？', 'qq', '小禾', true)
   assert.equal(direct.author, group.author)

@@ -8,6 +8,49 @@ function connection(box: Inbox, platform: Platform) {
   return link && { phase: link.phase, account: link.account, start: link.stats?.startedAt }
 }
 
+function sameConnection(initial: ReturnType<typeof connection>, current: ReturnType<typeof connection>) {
+  return (
+    !!initial &&
+    !!current &&
+    initial.phase === current.phase &&
+    initial.account === current.account &&
+    initial.start === current.start
+  )
+}
+
+function sameRecord(m: Letter, current: Letter) {
+  return (
+    sameIdentity(m, current) &&
+    current.state === m.state &&
+    current.working === m.working &&
+    current.expired === m.expired &&
+    current.answer === m.answer &&
+    current.attempt === m.attempt &&
+    current.attemptedAt === m.attemptedAt &&
+    current.outcome === m.outcome &&
+    current.reviewedAt === m.reviewedAt
+  )
+}
+
+// Unlike batch cleanup, explicitly deleting one letter can also retire an
+// unsent draft or an uncertain attempt. Both must match what was shown.
+export function discardPreview(box: Inbox, m: Letter, draft: string) {
+  return { letter: { ...m }, link: connection(box, m.platform), draft }
+}
+export type DiscardPreview = ReturnType<typeof discardPreview>
+
+export function canConfirmDiscard(preview: DiscardPreview, box: Inbox, draft: string) {
+  const { letter, link } = preview
+  const rows = box.letters.filter((m) => m.id === letter.id)
+  return (
+    letter.state !== 'sending' &&
+    draft === preview.draft &&
+    rows.length === 1 &&
+    sameRecord(letter, rows[0]) &&
+    sameConnection(link, connection(box, letter.platform))
+  )
+}
+
 export function clearPreview(box: Inbox, filter: Filters, letters: Letter[]) {
   const anchor = filter.only ? box.letters.find((m) => m.id === filter.only) : undefined
   const platforms = new Set(letters.map((m) => m.platform))
@@ -41,15 +84,7 @@ export function canConfirmClear(
   )
     return false
   for (const [platform, initial] of preview.links) {
-    const link = connection(box, platform)
-    if (
-      !initial ||
-      !link ||
-      initial.phase !== link.phase ||
-      initial.account !== link.account ||
-      initial.start !== link.start
-    )
-      return false
+    if (!sameConnection(initial, connection(box, platform))) return false
   }
   const rows = new Map(box.letters.map((m) => [m.id, m]))
   if (rows.size !== box.letters.length) return false
@@ -67,14 +102,7 @@ export function canConfirmClear(
       blocked.has(m.id) ||
       !canClear(current) ||
       current.working ||
-      !sameIdentity(m, current) ||
-      current.state !== m.state ||
-      current.expired !== m.expired ||
-      current.answer !== m.answer ||
-      current.attempt !== m.attempt ||
-      current.attemptedAt !== m.attemptedAt ||
-      current.outcome !== m.outcome ||
-      current.reviewedAt !== m.reviewedAt
+      !sameRecord(m, current)
     )
       return false
     rows.delete(m.id)

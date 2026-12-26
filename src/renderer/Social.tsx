@@ -58,7 +58,8 @@ import { ReplyDial, type ReplyControls, type ReplyInput } from './ReplyDial'
 import { ReplySuggestion, type DraftRequest, type DraftOffer } from './ReplySuggestion'
 import type { Destination } from '../shared/reminder'
 import { defaults, expired, nextPending, resultList, type Filters } from '../shared/inbox'
-import { InboxList, ThreadActions, Deadline, useNow } from './Inbox'
+import { discardPreview, type DiscardPreview } from '../shared/clear-preview'
+import { DiscardDialog, InboxList, ThreadActions, Deadline, useNow } from './Inbox'
 
 const titles = { qq: 'QQ 机器人', weixin: '微信 ClawBot', telegram: 'Telegram Bot' }
 const notes = {
@@ -504,7 +505,16 @@ export default function Mailbox({
                 }
                 advance={next ? () => view(next) : undefined}
                 act={act}
-                leave={clean}
+                box={box}
+                discard={async (version, current) => {
+                  const id = message.id
+                  if (!(await act({ op: 'discard', id, version }, current))) return false
+                  // A notification may already have removed this row. Never clear
+                  // a later selection or write an empty draft over another owner.
+                  focus((old) => (old === id ? undefined : old))
+                  change((old) => (old.only === id ? { ...old, only: undefined, platform: 'all' } : old))
+                  return true
+                }}
                 draft={drafts[message.id] ?? ''}
                 setDraft={(value) =>
                   write((prev) => ({ ...prev, [message.id]: { owner: message, value } }))
@@ -877,7 +887,8 @@ function ReadLetter({
   toggle,
   advance,
   act,
-  leave,
+  box,
+  discard,
   draft,
   setDraft,
 }: ReplyControls & {
@@ -889,7 +900,8 @@ function ReadLetter({
   toggle: () => void
   advance?: () => void
   act: Act
-  leave: () => void
+  box: Inbox
+  discard: (version: number, current: () => boolean) => Promise<boolean>
   draft: string
   setDraft: (value: string) => void
 }) {
@@ -911,7 +923,7 @@ function ReadLetter({
   const editor = useRef<DialDraft>(null)
   const input = useRef<HTMLTextAreaElement>(null)
   const content = useRef<HTMLDivElement>(null)
-  const [remove, ask] = useState(false)
+  const [remove, ask] = useState<DiscardPreview>()
   const [busy, wait] = useState(false)
   const enabled = m.state === 'pending' && !expired(m, now)
   const profile = JSON.stringify([s.person, s.room, s.service, s.mode])
@@ -1053,7 +1065,11 @@ function ReadLetter({
             hour12: false,
           })}
         </small>
-        <button title="删除来信" disabled={m.state === 'sending'} onClick={() => ask(true)}>
+        <button
+          title="删除来信"
+          disabled={m.state === 'sending'}
+          onClick={() => ask(discardPreview(box, m, draft))}
+        >
           <Trash />
         </button>
       </div>
@@ -1099,7 +1115,7 @@ function ReadLetter({
                 editor={editor}
                 input={input}
                 letter={m}
-                disabled={busy || !!m.working || !!review || !!offer || remove}
+                disabled={busy || !!m.working || !!review || !!offer || !!remove}
               />
               {m.working ? (
                 <button className="outline danger" onClick={cancel}>
@@ -1273,27 +1289,14 @@ function ReadLetter({
         </Modal>
       )}
       {remove && (
-        <Modal title="删除这条来信？" close={() => ask(false)}>
-          <p>只移除本机收件箱里的消息和回复。平台上的原消息不会被撤回。</p>
-          {m.state === 'unknown' && (
-            <p className="urgent">这条回复仍待核实。移除后无法在这里查看尝试发送的内容。</p>
-          )}
-          <div className="row end">
-            <button onClick={() => ask(false)}>取消</button>
-            <button
-              className="outline danger"
-              onClick={async () => {
-                if (await act({ op: 'discard', id: m.id })) {
-                  setDraft('')
-                  leave()
-                }
-                ask(false)
-              }}
-            >
-              确认删除
-            </button>
-          </div>
-        </Modal>
+        <DiscardDialog
+          preview={remove}
+          draft={draft}
+          box={box}
+          readInbox={readInbox}
+          commit={discard}
+          close={() => ask(undefined)}
+        />
       )}
     </div>
   )

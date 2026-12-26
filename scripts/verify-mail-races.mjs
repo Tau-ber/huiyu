@@ -88,7 +88,7 @@ await offlineWindow('mail-delays', async (ctx) => {
   await m.field.fill('后来')
   await m.choice(newer.text)
   await wait()
-  await ipc({ op: 'discard', id: newer.id })
+  await ipc({ op: 'discard', version: (await inspect()).version, id: newer.id })
   await m.count(0)
   await release()
   await stale()

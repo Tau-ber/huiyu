@@ -7,7 +7,12 @@ import { Store } from '../src/main/store'
 import { SocialHub } from '../src/main/social/hub'
 import { Vault } from '../src/main/vault'
 import type { Inbox, Letter, SocialCommand } from '../src/shared/social'
-import { clearPreview, canConfirmClear } from '../src/shared/clear-preview'
+import {
+  clearPreview,
+  canConfirmClear,
+  discardPreview,
+  canConfirmDiscard,
+} from '../src/shared/clear-preview'
 import {
   canClear,
   conversation,
@@ -189,6 +194,62 @@ test('主进程合并模拟群聊并隔离同名私聊，批量清理遇过期�
     hub.snapshot().letters.map((m) => m.id),
     [fresh.id, d.id, b.id],
   )
+})
+
+test('单删核对完整对象、处理状态、连接与原样草稿，排除重复编号，保留未选项', () => {
+  const m = make('a')
+  const box: Inbox = {
+    version: 1,
+    discarded: 0,
+    replayed: 0,
+    letters: [m],
+    links: [
+      {
+        platform: 'qq',
+        phase: 'online',
+        status: '在线',
+        saved: 'none',
+        account: '测试甲',
+        stats: { startedAt: now, received: 1, sent: 0, discarded: 0, replayed: 0 },
+      },
+    ],
+  }
+  const p = discardPreview(box, m, '草稿 ')
+  const valid = (snapshot: Inbox) => canConfirmDiscard(p, snapshot, '草稿 ')
+  assert.ok(valid({ ...box, version: 3, letters: [make('b'), m] }))
+  assert.ok(!canConfirmDiscard(p, box, '草稿'))
+  assert.ok(!valid({ ...box, letters: [m, m] }))
+  assert.ok(!valid({ ...box, letters: [] }))
+  for (const field of [
+    { author: '小唐' },
+    { peer: '其他群' },
+    { thread: '其他话题' },
+    { group: true },
+    { text: '不同正文' },
+    { at: now + 1 },
+    { demo: true },
+    { platform: 'telegram' },
+    { working: true },
+    { state: 'sending' },
+    { expired: true },
+    { expiresAt: now },
+    { attempt: '新尝试' },
+    { answer: '回复' },
+    { attemptedAt: now },
+    { outcome: 'missing' },
+    { reviewedAt: now },
+  ] satisfies Partial<Letter>[])
+    assert.ok(!valid({ ...box, letters: [{ ...m, ...field }] }))
+  const sending = { ...m, state: 'sending' } as const
+  assert.ok(!canConfirmDiscard(discardPreview(box, sending, ''), { ...box, letters: [sending] }, ''))
+  const link = box.links[0]
+  link.stats!.received++
+  assert.ok(valid(box))
+  link.stats!.startedAt++
+  assert.ok(!valid(box))
+  link.stats!.startedAt--
+  link.account = '测试乙'
+  assert.ok(!valid(box))
 })
 
 test('清理仅认原信和核实结果，不随无关新来信、其他平台断线或列表重排扩大', () => {

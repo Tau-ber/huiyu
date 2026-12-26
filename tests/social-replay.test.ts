@@ -200,14 +200,14 @@ test('大量待处理来信轮换后仍拦截已发送记录，满箱拒收的�
   assert.ok(f.read().letters.every((r) => r.state === 'pending'))
   f.deliver('overflow')
   assert.equal(f.read().discarded, 1)
-  await f.run({ op: 'discard', id: f.read().letters[0].id })
+  await f.run({ op: 'discard', version: f.read().version, id: f.read().letters[0].id })
   f.deliver('overflow')
   assert.equal(f.read().letters[0].text, '来信overflow')
   for (let i = 0; i < 2100; i++) {
-    await f.run({ op: 'discard', id: f.read().letters[0].id })
+    await f.run({ op: 'discard', version: f.read().version, id: f.read().letters[0].id })
     f.deliver('rotate-' + i)
   }
-  await f.run({ op: 'discard', id: f.read().letters[0].id })
+  await f.run({ op: 'discard', version: f.read().version, id: f.read().letters[0].id })
   f.deliver('sent')
   assert.equal(f.read().letters.length, inboxLimit - 1)
   assert.equal(f.read().replayed, 1)

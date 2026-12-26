@@ -206,6 +206,32 @@ test('社交收件按连接去重，切换账号后旧回调、旧确认和旧�
   assert.equal(h.store.all('SELECT * FROM lines').length, 0)
 })
 
+test('单删只接受最新版本，缺少版本、旧预览与重复请求均保留当前收件箱', async (t) => {
+  const h = fixture(t)
+  const { hooks } = await h.online()
+  hooks.incoming(h.incoming('first'))
+  const {
+    version,
+    letters: [{ id }],
+  } = h.snapshot()
+  hooks.incoming(h.incoming('second'))
+  const before = h.snapshot()
+  const command = { op: 'discard', version, id } as const
+  for (const invalid of [command, { op: 'discard', id } as SocialCommand]) {
+    const rejected = await h.run(invalid, true)
+    assert.match(rejected.error!, /重新核对/)
+    assert.deepEqual(rejected.inbox, before)
+  }
+  const { inbox } = await h.run({ ...command, version: before.version })
+  assert.deepEqual(inbox, {
+    ...before,
+    version: before.version + 1,
+    letters: before.letters.filter((m) => m.id !== id),
+  })
+  assert.deepEqual((await h.run({ ...command, version: inbox.version }, true)).inbox, inbox)
+  assert.equal(h.sent.length, 0)
+})
+
 test('意外断线保留失效提示但不可再发，重连清除旧收件，关闭后拒绝新命令', async (t) => {
   const h = fixture(t)
   const a = await h.online()
@@ -257,7 +283,7 @@ test('社交回复需核对，确认绑定目标和文字，可取消、被新�
   t.mock.timers.tick(90_000)
   await h.run({ op: 'confirm', id: b.id, token: group.review!.token }, true)
   const discarded = await h.preview(a.id)
-  await h.run({ op: 'discard', id: a.id })
+  await h.run({ op: 'discard', version: h.snapshot().version, id: a.id })
   await h.run(discarded, true)
   assert.equal(h.sent.length, 0)
   const allowed = await h.preview(b.id, '已核对过的内容')
@@ -288,7 +314,7 @@ test('并发点击确认仅调用一次，发送中不能丢弃或覆盖，回�
   assert.equal(h.snapshot().letters[0].state, 'sending')
   await Promise.all([
     h.run(token, true),
-    h.run({ op: 'discard', id }, true),
+    h.run({ op: 'discard', version: h.snapshot().version, id }, true),
     h.run({ op: 'reply', id, text: '重复回复' }, true),
   ])
   assert.equal(calls, 1)
@@ -369,7 +395,7 @@ test('社交去重记录轮换后，仍在收件箱的早期来信不会再次�
   for (let i = 1; i < inboxLimit; i++) hooks.incoming(h.incoming('pending-' + i))
   // Hold all pending items while rotating the bounded 2048-key deduplication cache.
   for (let i = 0; i < 2100; i++) hooks.incoming(h.incoming('overflow-' + i))
-  await h.run({ op: 'discard', id: h.snapshot().letters[0].id })
+  await h.run({ op: 'discard', version: h.snapshot().version, id: h.snapshot().letters[0].id })
   hooks.incoming(original)
   const survivors = h.snapshot().letters
   assert.equal(survivors.length, inboxLimit - 1)

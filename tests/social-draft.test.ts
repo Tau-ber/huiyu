@@ -165,7 +165,7 @@ for (const change of ['角色', '模型', '已选历史'] as const)
     assert.ok(hub.snapshot().letters[0].working)
     if (change === '模型') s.run("UPDATE services SET revision='new' WHERE id='loop'")
     if (change === '角色') s.transaction(() => s.select(s.people()[1].id))
-    if (change === '已选历史') await run({ op: 'discard', id: prev })
+    if (change === '已选历史') await run({ op: 'discard', version: hub.snapshot().version, id: prev })
     release()
     const result = await job
     assert.match(result.error!, /上下文已改变/)

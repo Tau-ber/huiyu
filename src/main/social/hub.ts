@@ -729,6 +729,7 @@ export class SocialHub {
         return {}
       }
       case 'discard': {
+        requireThat(c.version === this.version, '收件箱已变化，请重新核对要删除的来信。')
         const row = this.rows.get(c.id)
         requireThat(row && row.view.state !== 'sending')
         this.remove(c.id)

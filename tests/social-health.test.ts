@@ -206,7 +206,7 @@ test('重连前必须逐项核对，拒绝过时、重复、他平台和缺失�
       assert.equal(f.links.length, 1)
     }
   }
-  await f.run({ op: 'discard', id: b.id })
+  await f.run({ op: 'discard', version: f.read().version, id: b.id })
   assert.ok((await f.hub.run({ ...restore, replaceIds: [a.id, b.id] })).error)
   assert.equal(f.links.length, 1)
   await f.run({ ...restore, replaceIds: [a.id] })

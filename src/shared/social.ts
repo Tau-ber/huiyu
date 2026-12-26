@@ -99,7 +99,8 @@ export type SocialCommand =
       replaceIds?: string[]
     }
   | { op: 'pin'; platform: 'weixin'; step: string; code: string }
-  | { op: 'discard' | 'cancel'; id: string }
+  | { op: 'discard'; id: string; version: number }
+  | { op: 'cancel'; id: string }
   | { op: 'draft'; id: string; history: boolean; local: boolean; tone?: DraftTone }
   | { op: 'reply'; id: string; text: string; simulateUnknown?: boolean }
   | { op: 'reviewReply'; id: string; checked: true; outcome: ReviewOutcome }

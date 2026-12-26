@@ -178,3 +178,4 @@ await offlineWindow(
 )
 
 await import('./verify-clear-races.mjs')
+await import('./verify-discard-races.mjs')

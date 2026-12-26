@@ -12,7 +12,7 @@ export type ReplyInput = (action: Action) => boolean
 export type ReplyControls = {
   device: Device
   replyControl: Ref<ReplyInput>
-  readInbox: () => Promise<Inbox>
+  readInbox: (current?: () => boolean) => Promise<Inbox>
 }
 type Props = ReplyControls & {
   editor: RefObject<DialDraft | null>

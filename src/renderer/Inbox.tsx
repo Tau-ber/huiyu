@@ -28,7 +28,13 @@ import {
   statusLabel,
   type Filters,
 } from '../shared/inbox'
-import { canConfirmClear, clearPreview, type ClearPreview } from '../shared/clear-preview'
+import {
+  canConfirmClear,
+  canConfirmDiscard,
+  clearPreview,
+  type ClearPreview,
+  type DiscardPreview,
+} from '../shared/clear-preview'
 import { Modal } from './ui'
 import { Backlog } from './Backlog'
 import './inbox.css'
@@ -341,12 +347,58 @@ type ClearProps = Pick<Props, 'box' | 'filter' | 'blockedIds' | 'readInbox' | 'c
 }
 
 function ClearDialog({ preview, box, filter, blockedIds, readInbox, clear, close }: ClearProps) {
+  return (
+    <RemovalDialog
+      box={box}
+      readInbox={readInbox}
+      close={close}
+      letters={preview.letters}
+      matches={(latest) => canConfirmClear(preview, latest, filter, blockedIds)}
+      commit={(version) =>
+        clear(
+          preview.letters.map((m) => m.id),
+          version,
+        )
+      }
+    />
+  )
+}
+
+type RemovalProps = Pick<ClearProps, 'box' | 'readInbox' | 'close'> & {
+  letters: Letter[]
+  single?: DiscardPreview
+  matches: (box: Inbox) => boolean
+  commit: (version: number, current: () => boolean) => Promise<boolean>
+}
+
+export function DiscardDialog({
+  preview,
+  draft,
+  ...props
+}: Omit<RemovalProps, 'letters' | 'single' | 'matches'> & {
+  preview: DiscardPreview
+  draft: string
+}) {
+  return (
+    <RemovalDialog
+      {...props}
+      single={preview}
+      letters={[preview.letter]}
+      matches={(latest) => canConfirmDiscard(preview, latest, draft)}
+    />
+  )
+}
+
+function RemovalDialog({ box, readInbox, close, letters, single, matches, commit }: RemovalProps) {
   const [notice, warn] = useState('')
   const [phase, show] = useState<'ready' | 'reading' | 'writing'>('ready')
   const job = useRef<'reading' | 'writing' | undefined>(undefined)
-  const valid = canConfirmClear(preview, box, filter, blockedIds)
-  const stale = '来信、连接、核实结果或筛选已变化。请返回收件箱重新核对清单。'
-  const unconfirmed = '清理未确认，请返回收件箱查看剩余来信。'
+  const valid = matches(box)
+  const action = single ? '删除' : '清理'
+  const stale = single
+    ? '来信、连接、草稿或核实结果已变化。请返回收件箱重新核对。'
+    : '来信、连接、核实结果或筛选已变化。请返回收件箱重新核对清单。'
+  const unconfirmed = action + '未确认，请返回收件箱查看剩余来信。'
   function stop(message: string) {
     job.current = undefined
     show('ready')
@@ -375,25 +427,38 @@ function ClearDialog({ preview, box, filter, blockedIds, readInbox, clear, close
     try {
       const fresh = await readInbox(current)
       if (!current()) return
-      if (!canConfirmClear(preview, fresh, filter, blockedIds)) return stop(stale)
+      if (!matches(fresh)) return stop(stale)
       job.current = 'writing'
       show('writing')
-      const ids = preview.letters.map((m) => m.id)
-      if (await clear(ids, fresh.version)) close()
+      const writing = () => job.current === 'writing'
+      const ok = await commit(fresh.version, writing)
+      if (!writing()) return
+      if (ok) close()
       else stop(unconfirmed)
     } catch {
-      if (current()) stop('未能读取最新来信，未提交清理。请返回收件箱重新核对。')
+      if (current()) stop('未能读取最新来信，未提交' + action + '。请返回收件箱重新核对。')
       else if (job.current === 'writing') stop(unconfirmed)
     }
   }
   return (
-    <Modal title="清理已处理的来信？" close={cancel} stepBackOnEscape>
-      <p>
-        将从本机移除下列 {preview.letters.length}{' '}
-        条来信及回复。待回复、发送中和待核实的来信会保留。平台上的消息不受影响。
-      </p>
+    <Modal title={single ? '删除这条来信？' : '清理已处理的来信？'} close={cancel} stepBackOnEscape>
+      {single ? (
+        <>
+          <p>只删除本机的来信和回复记录。平台上的原消息不会被撤回。</p>
+          {single.letter.state === 'unknown' && (
+            <p className="urgent">这条回复仍待核实。删除后无法在这里查看尝试发送的内容。</p>
+          )}
+          {single.draft && <p className="urgent">这封信的未发送草稿也会删除，无法恢复。</p>}
+          {single.letter.working && <p className="urgent">删除会停止这封信的拟稿。</p>}
+        </>
+      ) : (
+        <p>
+          将从本机移除下列 {letters.length}{' '}
+          条来信及回复。待回复、发送中和待核实的来信会保留。平台上的消息不受影响。
+        </p>
+      )}
       <div className="clear-preview">
-        {preview.letters.map((m) => (
+        {letters.map((m) => (
           <div key={m.id}>
             <strong>
               {botName[m.platform]} · {m.author}
@@ -405,7 +470,11 @@ function ClearDialog({ preview, box, filter, blockedIds, readInbox, clear, close
                 ? '本机核实 · ' + reviewOutcomes[m.outcome]
                 : m.state === 'sent'
                   ? '已回复'
-                  : '已过期'}
+                  : m.state === 'unknown'
+                    ? '待核实'
+                    : m.expired
+                      ? '已过期'
+                      : '待回复'}
             </small>
             {(m.peer !== m.author || m.thread) && (
               <small className="clear-address">
@@ -415,6 +484,7 @@ function ClearDialog({ preview, box, filter, blockedIds, readInbox, clear, close
             )}
             <small>{new Date(m.at).toLocaleString('zh-CN', { hour12: false })}</small>
             <p>{m.text}</p>
+            {single?.draft && <p>未发送草稿 · {single.draft}</p>}
             {m.answer && <p>回复 · {m.answer}</p>}
             {m.attempt && <p>尝试发送 · {m.attempt}</p>}
           </div>
@@ -432,7 +502,11 @@ function ClearDialog({ preview, box, filter, blockedIds, readInbox, clear, close
         </button>
         {!notice && (
           <button className="outline danger" disabled={phase !== 'ready' || !valid} onClick={submit}>
-            {phase === 'reading' ? '正在核对…' : phase === 'writing' ? '正在清理…' : '确认清理'}
+            {phase === 'reading'
+              ? '正在核对…'
+              : phase === 'writing'
+                ? '正在' + action + '…'
+                : '确认' + action}
           </button>
         )}
       </div>

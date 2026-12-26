@@ -206,8 +206,12 @@ dialog[open] > .social-body {
   font-weight: 550;
   color: #a85521;
 }
-.clear-preview {
+dialog[open] > .clear-preview {
+  flex: 0 1 auto;
+  min-height: 0;
   overflow: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
   max-height: 38vh;
 }
 .clear-preview > div {

@@ -116,7 +116,7 @@ await offlineWindow(
     await q('.social-sample button').click()
     await visible(lost)
     const prior = (await inspect()).letters.find((m) => m.platform === 'qq')
-    await ipc({ op: 'discard', id: prior.id })
+    await ipc({ op: 'discard', version: (await inspect()).version, id: prior.id })
     await click('清空并模拟')
     await visible(q('.social-error'))
     assert.match(await q('.social-error').innerText(), /重新确认/)

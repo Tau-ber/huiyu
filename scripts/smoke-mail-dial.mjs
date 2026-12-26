@@ -160,7 +160,7 @@ await offlineWindow('mail-dial', async (ctx) => {
   await press(8)
   await m.field.fill('周日')
   await m.choice(added.text)
-  await ipc({ op: 'discard', id: added.id })
+  await ipc({ op: 'discard', version: (await inspect()).version, id: added.id })
   await visible(m.root.getByRole('alert'))
   await press(0)
   assert.ok(await btn('打开来信').isDisabled())
