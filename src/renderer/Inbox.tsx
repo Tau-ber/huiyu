@@ -1,3 +1,4 @@
+import { MailNumber } from './MailNumber'
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   Alarm,
@@ -255,6 +256,7 @@ export function InboxList({
                 <strong className="clip grow" title={m.author}>
                   {m.author}
                 </strong>
+                <MailNumber value={m.arrival} />
                 <Status m={m} now={now} draft={drafts[m.id]} />
               </span>
               <small className="clip">
@@ -262,7 +264,9 @@ export function InboxList({
                 {botName[m.platform]}
                 {m.group ? ' 群聊' : ' 私聊'}
                 {m.demo ? ' 模拟' : ''}
-                {m.thread ? ' · ' + m.thread : ''} · {m.text}
+                {m.thread ? ' · ' + m.thread : ''} ·{' '}
+                {m.state === 'reviewed' && m.outcome && reviewOutcomes[m.outcome] + ' · '}
+                {m.text}
               </small>
             </button>
           ))
@@ -485,13 +489,15 @@ function RemovalDialog({ box, readInbox, close, letters, single, matches, commit
                       ? unavailableReason(m, now)
                       : '待回复'}
             </small>
-            {(m.peer !== m.author || m.thread) && (
+            {(m.group || m.peer !== m.author || m.thread) && (
               <small className="clear-address">
                 {m.group ? '原群' : '私聊'} · {m.peer}
                 {m.thread && ' · 话题 ' + m.thread}
               </small>
             )}
-            <small>{new Date(m.at).toLocaleString('zh-CN', { hour12: false })}</small>
+            <small>
+              <MailNumber value={m.arrival} /> {new Date(m.at).toLocaleString('zh-CN', { hour12: false })}
+            </small>
             <p>{m.text}</p>
             {single?.draft && <p>未发送草稿 · {single.draft}</p>}
             {m.answer && <p>回复 · {m.answer}</p>}

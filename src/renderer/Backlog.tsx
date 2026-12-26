@@ -1,3 +1,4 @@
+import { MailNumber } from './MailNumber'
 import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowRight, ClockCounterClockwise, ClockCountdown } from '@phosphor-icons/react'
 import { backlog, canConfirmRemoval, views, type RemovalReview } from '../shared/backlog'
@@ -33,7 +34,9 @@ function Address({ m }: { m: Letter }) {
           <span className={'mail-dot ' + m.platform} />
           {botName[m.platform]} · {m.author}
         </strong>
-        <small>{time(m.at)}</small>
+        <small>
+          <MailNumber value={m.arrival} /> {time(m.at)}
+        </small>
       </span>
       <small>
         {m.demo ? '本地模拟' : '平台来信'} · {m.group ? '群聊' : '私聊'} {m.peer}

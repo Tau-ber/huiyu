@@ -16,7 +16,8 @@ export type MailIdentity = Pick<
   Letter,
   'id' | 'platform' | 'demo' | 'author' | 'peer' | 'thread' | 'group' | 'text' | 'at' | 'expiresAt'
 >
-export type MailItem = MailIdentity & { unknown: boolean; draft: boolean; soon: boolean }
+export type MailItem = MailIdentity &
+  Pick<Letter, 'arrival'> & { unknown: boolean; draft: boolean; soon: boolean }
 
 function normalize(s: string) {
   return s.normalize('NFKC').toLowerCase().trim()
@@ -30,6 +31,7 @@ export function mailItems(letters: Letter[], drafts: Record<string, string>, now
     const { id, platform, demo, author, peer, thread, group, text, at, expiresAt } = m
     items.push({
       id,
+      ...(m.arrival !== undefined && { arrival: m.arrival }),
       platform,
       demo,
       author,
@@ -127,6 +129,7 @@ export function replyRecipient(m: Letter) {
     m.author,
     !m.group && m.peer !== m.author && m.peer,
     m.thread && '话题 ' + m.thread,
+    m.arrival !== undefined && '#' + m.arrival,
   ]
     .filter(Boolean)
     .join(' · ')

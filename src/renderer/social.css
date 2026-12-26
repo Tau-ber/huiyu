@@ -110,6 +110,14 @@ dialog[open] > .social-body {
 .letter {
   display: block;
 }
+.mail-number {
+  flex: none;
+  display: inline-block;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: #506862;
+  white-space: nowrap;
+}
 .letter strong {
   font-weight: 550;
 }

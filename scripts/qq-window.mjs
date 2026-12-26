@@ -20,7 +20,16 @@ export async function qqWindow({ app, ipc, page, inspect }, wide = false) {
       if (init.method === 'POST' && /^\/v2\/(groups|users)\/[A-Z0-9_]+\/messages$/.test(u.pathname)) {
         const { msg_id, msg_seq, msg_type, content } = JSON.parse(init.body)
         wire.sent.push({ path: u.pathname, id: msg_id, seq: msg_seq, type: msg_type, content })
-        return Response.json({ id: 'OFFLINE_' + wire.sent.length })
+        const mode = wire.next
+        delete wire.next
+        const reply = { id: 'OFFLINE_' + wire.sent.length }
+        if (mode === 'missing') return Response.json({})
+        // Simulate a transport which can finish even after disconnection.
+        if (mode === 'late')
+          await new Promise((resolve) => {
+            wire.release = resolve
+          })
+        return Response.json(reply)
       }
       return blocked()
     }
@@ -43,42 +52,50 @@ export async function qqWindow({ app, ipc, page, inspect }, wide = false) {
     }
   })
   const output = () => app.evaluate(() => globalThis.qqTest.sent)
-  await ipc({ op: 'connect', platform: 'qq', id: '123456', secret: 'sample-only-qq', remember: false })
-  await page.waitForFunction(async () =>
-    (await window.companion.social({ op: 'read' })).inbox.links.some(
-      (l) => l.platform === 'qq' && l.phase === 'online',
-    ),
-  )
+  async function connect(id = '123456') {
+    await ipc({ op: 'connect', platform: 'qq', id, secret: 'sample-only-qq', remember: false })
+    await page.waitForFunction(async () =>
+      (await window.companion.social({ op: 'read' })).inbox.links.some(
+        (l) => l.platform === 'qq' && l.phase === 'online',
+      ),
+    )
+    const link = (await inspect()).links.find((l) => l.platform === 'qq')
+    assert.equal(link.account, id)
+  }
+  await connect()
   const room = wide ? 'GROUP_' + 'X'.repeat(109) : 'STUDY'
   const text = '我想学日语。'
   const received = new Map()
-  async function add(key, name = key === 'B' ? '阿远' : '小禾') {
-    const group = key !== 'D'
+  const packets = new Map()
+  const emit = (packet) =>
+    app.evaluate((_, p) => {
+      const w = globalThis.qqTest
+      w.emit({ ...p, s: ++w.sequence })
+    }, packet)
+  async function add(
+    key,
+    name = key === 'B' ? '阿远' : '小禾',
+    { group = key !== 'D', target = room } = {},
+  ) {
     const actor = key === 'B' ? 'MEMBER_B' : 'MEMBER_A'
     const author = name + ' · ' + actor
-    const peer = group ? room : actor
+    const peer = group ? target : actor
     const id = 'MSG_' + key
     const before = await inspect()
-    await app.evaluate(
-      (_, packet) => {
-        const w = globalThis.qqTest
-        packet.s = ++w.sequence
-        w.emit(packet)
+    const packet = {
+      op: 0,
+      t: group ? 'GROUP_AT_MESSAGE_CREATE' : 'C2C_MESSAGE_CREATE',
+      d: {
+        id,
+        author: group
+          ? { member_openid: actor, member_nickname: name }
+          : { user_openid: actor, username: name },
+        ...(group ? { group_openid: peer } : {}),
+        content: text,
+        timestamp: new Date().toISOString(),
       },
-      {
-        op: 0,
-        t: group ? 'GROUP_AT_MESSAGE_CREATE' : 'C2C_MESSAGE_CREATE',
-        d: {
-          id,
-          author: group
-            ? { member_openid: actor, member_nickname: name }
-            : { user_openid: actor, username: name },
-          ...(group ? { group_openid: room } : {}),
-          content: text,
-          timestamp: new Date().toISOString(),
-        },
-      },
-    )
+    }
+    await emit(packet)
     const fresh = (await inspect()).letters.filter((x) => !before.letters.some((y) => y.id === x.id))
     assert.equal(fresh.length, 1)
     const [l] = fresh
@@ -87,6 +104,7 @@ export async function qqWindow({ app, ipc, page, inspect }, wide = false) {
       [author, peer, group, 'qq', text, 'pending', false],
     )
     assert.ok(!received.has(l.id))
+    packets.set(l.id, packet)
     received.set(l.id, { path: '/v2/' + (group ? 'groups' : 'users') + '/' + peer + '/messages', id })
     return l
   }
@@ -96,5 +114,35 @@ export async function qqWindow({ app, ipc, page, inspect }, wide = false) {
     assert.ok(received.has(target.id))
     assert.deepEqual(sent, [{ ...received.get(target.id), content, seq: 1, type: 0 }])
   }
-  return { add, check, output }
+  async function replay(l) {
+    assert.ok(packets.has(l.id))
+    const before = await inspect()
+    await emit(packets.get(l.id))
+    const after = await inspect()
+    assert.deepEqual(after.letters, before.letters)
+    assert.equal(after.replayed, before.replayed + 1)
+    const stats = (b) => b.links.find((x) => x.platform === 'qq').stats
+    assert.deepEqual(stats(after), { ...stats(before), replayed: stats(before).replayed + 1 })
+    return after
+  }
+  async function next(mode) {
+    assert.ok(['late', 'missing'].includes(mode))
+    await app.evaluate((_, mode) => {
+      const w = globalThis.qqTest
+      if (w.next || w.release) throw Error('已有挂起的测试请求')
+      w.next = mode
+    }, mode)
+  }
+  const drop = () => emit({ op: 7 })
+  async function release() {
+    await app.evaluate(() => {
+      const w = globalThis.qqTest
+      w.release()
+      delete w.release
+    })
+    await page.evaluate(
+      () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))),
+    )
+  }
+  return { add, check, output, replay, next, drop, release, connect }
 }

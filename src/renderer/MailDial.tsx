@@ -1,3 +1,4 @@
+import { MailNumber } from './MailNumber'
 import {
   useImperativeHandle,
   useLayoutEffect,
@@ -350,6 +351,7 @@ export function MailDial({
                       <strong className="clip grow" title={item.author}>
                         {item.author}
                       </strong>
+                      <MailNumber value={item.arrival} />
                       <small className={item.soon || item.unknown ? 'attention' : ''}>
                         {item.unknown ? reviewLabel(item.id) : hint(item, now)}
                       </small>
@@ -394,7 +396,9 @@ export function MailDial({
                           ? '回复时间' + remaining(active.expiresAt - now)
                           : '待回复'}
                     </small>
-                    <small>{stamp.format(active.at)}</small>
+                    <small>
+                      <MailNumber value={active.arrival} /> {stamp.format(active.at)}
+                    </small>
                   </div>
                 </>
               ) : (

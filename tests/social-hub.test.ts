@@ -393,8 +393,15 @@ test('社交去重记录轮换后，仍在收件箱的早期来信不会再次�
   hooks.incoming(original)
   const oldest = h.snapshot().letters[0]
   for (let i = 1; i < inboxLimit; i++) hooks.incoming(h.incoming('pending-' + i))
-  // Hold all pending items while rotating the bounded 2048-key deduplication cache.
-  for (let i = 0; i < 2100; i++) hooks.incoming(h.incoming('overflow-' + i))
+  // Full-inbox drops never enter the cache. Make room for every new key
+  // while keeping the original pending letter and rotating past 2048.
+  for (let i = 0; i < 2100; i++) {
+    const box = h.snapshot()
+    await h.run({ op: 'discard', version: box.version, id: box.letters[0].id })
+    hooks.incoming(h.incoming('rotate-' + i))
+  }
+  assert.equal(h.snapshot().discarded, 0)
+  assert.equal(h.snapshot().letters[0].text, '来信rotate-2099')
   await h.run({ op: 'discard', version: h.snapshot().version, id: h.snapshot().letters[0].id })
   hooks.incoming(original)
   const survivors = h.snapshot().letters

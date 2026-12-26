@@ -38,6 +38,8 @@ export interface LinkView {
 }
 export interface Letter {
   id: string
+  // In-memory display order only. No platform identifier or persistent counter.
+  arrival?: number
   at: number
   platform: Platform
   demo: boolean

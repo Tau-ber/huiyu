@@ -179,6 +179,7 @@ export async function inboxReadGate({ app, page }) {
       clears: [],
       reviews: new Map(),
       completed: [],
+      confirmations: [],
       delayed: [],
       waiting: null,
       closed: [],
@@ -256,6 +257,7 @@ export async function inboxReadGate({ app, page }) {
       const task = before ? hold().then(() => handler(event, c)) : handler(event, c)
       if (before) gate.waiting = task
       const response = await task
+      if (c.op === 'confirm') gate.confirmations.push({ id: c.id, error: !!response.error })
       if (!gated) return response
       if (draft || review) {
         gate.delayed.push({
@@ -388,6 +390,7 @@ export async function inboxReadGate({ app, page }) {
     delayed,
     pauseReview,
     completed,
+    confirmations: () => app.evaluate(() => globalThis.mailTest.confirmations),
   }
 }
 

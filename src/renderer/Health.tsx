@@ -1,3 +1,4 @@
+import { MailNumber } from './MailNumber'
 import { useRef, useState } from 'react'
 import { WarningCircle, CheckCircle, ArrowRight, Plugs, Pulse, LockSimple } from '@phosphor-icons/react'
 import {
@@ -188,7 +189,7 @@ export function Replacement({
             </div>
             <small>
               {m.group ? '群聊' : '私聊'} · {m.peer}
-              {m.thread ? ' · 话题 ' + m.thread : ''} · {time(m.at)}
+              {m.thread ? ' · 话题 ' + m.thread : ''} · {time(m.at)} <MailNumber value={m.arrival} />
             </small>
             <p>{m.text}</p>
             {m.answer && <p>回复 · {m.answer}</p>}

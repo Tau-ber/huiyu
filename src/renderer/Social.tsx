@@ -1,3 +1,4 @@
+import { MailNumber } from './MailNumber'
 import { useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import type { Action, Device } from '../device'
@@ -246,8 +247,16 @@ export default function Mailbox({
   }, [opened, changed])
   const act: Act = async (command, current, draftOwner) => {
     const start = visit.current
+    // A disconnected send can settle after the user has already recorded an
+    // outcome. Keep the authoritative inbox, not the obsolete call to review.
+    const sendStillRelevant = () => {
+      if (command.op !== 'confirm' || draftOwner) return true
+      const row = newest.current?.letters.find((m) => m.id === command.id)
+      return !!row && row.state !== 'reviewed' && !saves.jobs.status(row)
+    }
     const relevant = () =>
       visit.current === start &&
+      sendStillRelevant() &&
       (!current || current()) &&
       (!draftOwner ||
         sameReply(
@@ -1140,6 +1149,7 @@ function ReadLetter({
           </small>
         </div>
         <small>
+          <MailNumber value={m.arrival} />{' '}
           {new Date(m.at).toLocaleTimeString('zh-CN', {
             hour: '2-digit',
             minute: '2-digit',
@@ -1335,7 +1345,7 @@ function ReadLetter({
           <Deadline m={m} now={now} />
           {send && (
             <div className="review-peer">
-              <small>回复 {m.author} 的来信</small>
+              <small>回复 {m.author} 的来信</small> <MailNumber value={m.arrival} />
               <p>{m.text}</p>
             </div>
           )}
@@ -1409,7 +1419,9 @@ function LetterCheck({ m, act }: { m: Letter; act: Act }) {
         <strong>{reviewed && m.outcome ? '本机核实 · ' + reviewOutcomes[m.outcome] : '回复待核实'}</strong>
         <small>{m.demo ? '本地模拟' : '未收到平台回执'}</small>
       </div>
-      <small>尝试发送于 {localTime(m.attemptedAt)}</small>
+      <small>
+        <MailNumber value={m.arrival} /> 尝试发送于 {localTime(m.attemptedAt)}
+      </small>
       <p className="attempt-text">{m.attempt}</p>
       {reviewed ? (
         <small>于 {localTime(m.reviewedAt)} 人工记录。仅在本机标记，不计入已回复，不会重发。</small>
@@ -1444,7 +1456,9 @@ function LetterCheck({ m, act }: { m: Letter; act: Act }) {
             <p>
               {m.author}　{m.text}
             </p>
-            <small>尝试发送于 {localTime(m.attemptedAt)}</small>
+            <small>
+              <MailNumber value={m.arrival} /> 尝试发送于 {localTime(m.attemptedAt)}
+            </small>
             <p className="attempt-text">{m.attempt}</p>
           </div>
           <div role="radiogroup" aria-label="核实结果" className="row check-options">

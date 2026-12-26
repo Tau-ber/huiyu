@@ -78,6 +78,7 @@ export class SocialHub {
   private rows = new Map<string, Row>()
   private ticket?: Ticket
   private version = 0
+  private arrivals = 0
   private discardedByPlatform: Record<Platform, number> = { qq: 0, weixin: 0, telegram: 0 }
   private get discarded() {
     const { qq, weixin, telegram } = this.discardedByPlatform
@@ -287,6 +288,7 @@ export class SocialHub {
       stamp,
       view: {
         id,
+        arrival: ++this.arrivals,
         platform,
         demo: phase === 'demo',
         author,
