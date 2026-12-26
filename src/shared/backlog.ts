@@ -42,7 +42,8 @@ export function backlog(
 ) {
   const { letters } = box
   const free = Math.max(0, inboxLimit - letters.length)
-  const clearable = letters.filter(canClear).length
+  const handled = letters.filter(canClear)
+  const clearable = handled.length
   // Use the inbox's existing filters so each number opens exactly those messages.
   const rows = platforms.map((platform) => ({
     platform,
@@ -65,7 +66,8 @@ export function backlog(
   return {
     free,
     clearable,
-    nextReplacement: free ? undefined : letters.findLast(canClear),
+    // The hub replaces the oldest eligible row, regardless of filter or deadline.
+    replacements: free ? [] : handled.slice(-3).reverse(),
     rows,
     oldest: waiting[0],
     earliest: expiring[0],

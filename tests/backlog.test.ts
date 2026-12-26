@@ -172,3 +172,28 @@ test('同版本同编号不能转给另一封来信，断线、来源错配、�
   assert.deepEqual(backlog(current, {}, now, blocked).demo, [a])
   assert.ok(!canConfirmRemoval(current, {}, now, review, blocked))
 })
+
+test('满箱让位只列先收到的前三封可清理项，同刻到期不改变次序，腾空后撤下', () => {
+  const letters = Array.from({ length: inboxLimit }, (_, i) =>
+    sample(String(i), { arrival: i + 1 }),
+  ).reverse()
+  const box = inbox(letters)
+  const m = (n: number) => letters[inboxLimit - n]
+  m(1).state = 'sending'
+  m(2).state = 'unknown'
+  m(3).state = 'reviewed'
+  m(4).expiresAt = now
+  for (const n of [5, 6, 7]) Object.assign(m(n), { expired: true, expiresAt: now })
+  const active = backlog(box, {}, now)
+  assert.equal(active.clearable, 4)
+  assert.deepEqual(
+    active.replacements.map((l) => l.arrival),
+    [3, 5, 6],
+  )
+  m(4).expired = true
+  assert.deepEqual(
+    backlog(box, {}, now).replacements.map((l) => l.arrival),
+    [3, 4, 5],
+  )
+  assert.deepEqual(backlog(inbox(letters.slice(1)), {}, now).replacements, [])
+})

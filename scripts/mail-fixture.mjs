@@ -47,6 +47,63 @@ export async function wakeAndWait(ctx, at) {
   }
 }
 
+// Delay the push channel separately from explicit inbox and badge reads.
+export async function deferPush({ app, page }) {
+  await app.evaluate(({ BrowserWindow }) => {
+    const wc = BrowserWindow.getAllWindows()[0].webContents
+    const send = wc.send
+    const pending = (globalThis.delayedCount = {
+      last: null,
+      restore: () => {
+        wc.send = send
+      },
+      flush: () => {
+        pending.restore()
+        wc.send('companion:social', pending.last)
+      },
+    })
+    wc.send = function (name, ...args) {
+      if (name === 'companion:social') {
+        pending.last = args[0]
+        return
+      }
+      return send.call(this, name, ...args)
+    }
+  })
+  const until = async (version) => {
+    const end = Date.now() + 5000
+    while ((await app.evaluate(() => globalThis.delayedCount.last?.version)) !== version) {
+      assert.ok(Date.now() < end, '没有截获指定版本的推送')
+      await new Promise((r) => setTimeout(r, 20))
+    }
+    return app.evaluate(() => globalThis.delayedCount.last)
+  }
+  async function flush(version) {
+    const listener = await page.evaluateHandle((version) => {
+      const delivered = new Promise((resolve, reject) => {
+        const off = window.companion.onSocial((c) => {
+          if (c.version !== version) return
+          off()
+          clearTimeout(timer)
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))
+        })
+        const timer = setTimeout(() => {
+          off()
+          reject(Error('推送未抵达窗口'))
+        }, 5000)
+      })
+      return { delivered }
+    }, version)
+    try {
+      await app.evaluate(() => globalThis.delayedCount.flush())
+      await listener.evaluate((s) => s.delivered)
+    } finally {
+      await listener.dispose()
+    }
+  }
+  return { until, flush, restore: () => app.evaluate(() => globalThis.delayedCount.restore()) }
+}
+
 export function mailFixture(ctx) {
   const { page, app, q, visible, ipc, click, shot } = ctx
   const root = q('dialog.mail-dial[open]')

@@ -131,10 +131,15 @@ export function Backlog({ box, now, drafts, jump, readInbox, blockedIds, discard
               <i style={{ width: (data.clearable * 100) / inboxLimit + '%' }} />
             </div>
             <small>
-              {data.nextReplacement ? (
+              {data.replacements.length ? (
                 <>
-                  新信到达时，最先让位的是 {botName[data.nextReplacement.platform]}{' '}
-                  <MailNumber value={data.nextReplacement.arrival} />。
+                  {data.clearable > 3 ? '前 3 封让位顺序' : '新信到达时依次让位'}
+                  {data.replacements.map((item, i) => (
+                    <span key={item.id} className="backlog-next">
+                      {i ? ' → ' : '　'}
+                      {botName[item.platform]} <MailNumber value={item.arrival} />
+                    </span>
+                  ))}
                 </>
               ) : blocked ? (
                 '已满，没有可自动腾出的位置。请先处理待办，后续来信可能被忽略。'

@@ -95,8 +95,10 @@ export async function qqWindow({ app, ipc, page, inspect }, wide = false) {
       },
     }
     // Reuse the exact original packet, including its timestamp, after a full inbox.
-    return async (blocked = false) => {
-      const before = await inspect()
+    // For a packet that wakes the inbox, use the last pre-sleep snapshot.
+    // Reading again before the packet would itself process all deadlines.
+    return async (blocked = false, previous) => {
+      const before = previous ?? (await inspect())
       await emit(packet)
       const after = await inspect()
       if (blocked) {

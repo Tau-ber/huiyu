@@ -124,6 +124,13 @@ export function homeReminders(original: SocialCount, times: QuietTimes) {
 // Freeze only the displayed notice and its scope, never a sender or message.
 // A wake or a change to a muted platform need not invalidate this target.
 export type NoticeTarget = { key: string; version: number; times: QuietTimes }
+// A delayed badge and a delayed inbox can agree on an old version after wake.
+// Check pending too: two messages can expire as two others become urgent.
+export function noticeTimeChanged(fresh: SocialCount, box: Inbox, now: number) {
+  const live = socialCount(box, now)
+  return live.pending !== fresh.pending || live.urgent !== fresh.urgent
+}
+
 export function matchesNotice(target: NoticeTarget, fresh: SocialCount, box: Inbox, now: number) {
   if (fresh.version < target.version || fresh.version !== box.version || !fresh.changes) return false
   const times = due(target.times, now)

@@ -4,6 +4,7 @@ import { reminderChanges } from '../src/main/social/updates'
 import {
   homeReminders,
   matchesNotice,
+  noticeTimeChanged,
   noticeKey,
   platformReminders,
   quietDelay,
@@ -158,4 +159,7 @@ test('读取后的最后一毫秒跨过 QQ 期限，两次临期总数相同也�
   const target = { key: noticeKey(item, fresh), version: fresh.version, times: unmuted }
   assert.equal(matchesNotice(target, fresh, box, now), true)
   assert.equal(matchesNotice(target, fresh, box, now + 1), false)
+  assert.equal(noticeTimeChanged(fresh, box, now), false)
+  assert.equal(noticeTimeChanged(fresh, box, now + 1), true)
+  assert.equal(noticeTimeChanged(socialCount(box, now + 1), box, now + 1), false)
 })

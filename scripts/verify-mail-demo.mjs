@@ -10,6 +10,7 @@ import { quietStatus } from './quiet-electron.mjs'
 import { inboxReadGate, setMailTime, wakeAndWait } from './mail-fixture.mjs'
 import { suggestionFixture } from './suggestion-fixture.mjs'
 import { twinChecks } from './twin-checks.mjs'
+import { wakeTour } from './wake-tour.mjs'
 import { capacityTour } from './capacity-tour.mjs'
 import { receiptTour } from './receipt-tour.mjs'
 import { authorTour } from './author-tour.mjs'
@@ -30,6 +31,7 @@ assert.ok(
         '--authors',
         '--receipts',
         '--capacity',
+        '--wake',
       ].includes(x),
     ).length <= 1 &&
     options.every(
@@ -37,6 +39,7 @@ assert.ok(
         arg === '--report' ||
         arg === '--receipts' ||
         arg === '--capacity' ||
+        arg === '--wake' ||
         arg === '--authors' ||
         arg === '--twins' ||
         arg === '--pair' ||
@@ -47,7 +50,7 @@ assert.ok(
         arg === '--reconnect' ||
         (i === 0 && arg === '--packaged'),
     ),
-  '用法 node scripts/verify-mail-demo.mjs [--packaged] [--report] [--reconnect | --expiry | --quiet | --relay | --inflight | --pair | --twins | --authors | --receipts | --capacity]',
+  '用法 node scripts/verify-mail-demo.mjs [--packaged] [--report] [--reconnect | --expiry | --quiet | --relay | --inflight | --pair | --twins | --authors | --receipts | --capacity | --wake]',
 )
 const report = options.includes('--report')
 const reconnect = options.includes('--reconnect')
@@ -58,7 +61,8 @@ const inflight = options.includes('--inflight')
 const authors = options.includes('--authors')
 const receipts = options.includes('--receipts')
 const capacity = options.includes('--capacity')
-const gateway = authors || receipts || capacity
+const wake = options.includes('--wake')
+const gateway = authors || receipts || capacity || wake
 const twins = options.includes('--twins')
 const pair = options.includes('--pair')
 const extended = reconnect || expiry || quiet || relay || inflight || pair || twins || gateway
@@ -201,7 +205,7 @@ await offlineWindow('mail-demo', async (ctx) => {
   }
   console.log(
     '全箱 · 总数 / 待回复 / 待核实 / 已核实 / 已回复' +
-      (expiry || quiet
+      (expiry || quiet || wake
         ? ' / 已过期'
         : reconnect || relay || inflight || pair || twins || gateway
           ? ' / 已失效'
@@ -226,10 +230,11 @@ await offlineWindow('mail-demo', async (ctx) => {
   await page.getByTitle('关闭面板', { exact: true }).click()
   await q('aside').waitFor({ state: 'hidden' })
   await click('社交消息')
+  if (wake) await setMailTime(ctx, Date.now() - 7200000)
   await openDemo('Telegram Bot')
   await controls(tg, 'telegram', '')
   const sent = [1, 0, 0, 0, 1]
-  if (!capacity) {
+  if (!capacity && !wake) {
     await ctx.answer(accepted)
     await list(1, 0, 1)
     await slide(
@@ -241,7 +246,7 @@ await offlineWindow('mail-demo', async (ctx) => {
     )
   }
   if (gateway) {
-    const tour = capacity ? capacityTour : receipts ? receiptTour : authorTour
+    const tour = wake ? wakeTour : capacity ? capacityTour : receipts ? receiptTour : authorTour
     const end = await tour(ctx, log, slide)
     await close()
     const final = await m.read()
@@ -1956,8 +1961,13 @@ if (report)
     authors,
     receipts,
     capacity,
+    wake,
   })
-if (capacity)
+if (wake)
+  console.log(
+    '通过 · 满箱同刻到期，旧旋钮确认不改选，前两封依次让位，重新核对后仅清一封，待核实与三平台有效草稿保留，模拟网关提交一次',
+  )
+else if (capacity)
   console.log(
     '通过 · 两次满箱拒收后核实原信，重投让位，旧清单停用，三平台草稿保留，QQ 模拟网关仅收到一次回复',
   )

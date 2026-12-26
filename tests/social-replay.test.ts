@@ -85,6 +85,7 @@ function fixture(t: TestContext, realQQ?: Connector) {
     deliver,
     preview,
     read: () => hub.snapshot(),
+    resume: () => hub.resume(),
     execute: (c: SocialCommand) => hub.run(c),
     restart: () => {
       hub.close()
@@ -511,3 +512,73 @@ test('只有统计变化可沿用移出清单，真实收件、跨过期时刻�
   )
   assert.ok(f.read().letters.at(-1)?.expired)
 })
+
+for (const wakeFirst of [true, false]) {
+  test('满箱同刻到期，保护发送中和待核实 · ' + (wakeFirst ? '先唤醒' : '先投递'), async (t) => {
+    const now = 1_800_000_000_000
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now })
+    const expiresAt = now + 10000
+    const f = fixture(t)
+    await f.online()
+    f.deliver('lost', {
+      expiresAt,
+      reply: async () => {
+        throw Error('无回执')
+      },
+    })
+    assert.ok((await f.execute(await f.preview())).error)
+    let ack!: () => void
+    f.deliver('busy', {
+      expiresAt,
+      reply: () =>
+        new Promise<void>((done) => {
+          ack = done
+        }),
+    })
+    const result = f.run(await f.preview())
+    f.deliver('first', { expiresAt })
+    f.deliver('second', { expiresAt })
+    const old = await f.preview()
+    await f.online('weixin')
+    f.deliver('keep')
+    await f.online('telegram')
+    for (let i = 5; i < inboxLimit; i++) f.deliver('keep-' + i)
+    t.mock.timers.setTime(expiresAt - 1)
+    f.deliver('retry')
+    const before = f.read()
+    const [second, , busy, lost] = before.letters.slice(-4)
+    assert.deepEqual([busy.state, lost.state], ['sending', 'unknown'])
+    assert.deepEqual(before.capacity, { rejected: 1, replaced: 0 })
+    t.mock.timers.setTime(expiresAt)
+    // No snapshot or badge read until the first external event has happened.
+    if (wakeFirst) f.resume()
+    f.deliver('retry')
+    if (!wakeFirst) f.resume()
+    const box = f.read()
+    assert.deepEqual(box.capacity, { rejected: 1, replaced: 1 })
+    assert.equal(box.letters[0].arrival, inboxLimit + 1)
+    assert.deepEqual(box.letters.slice(1), [
+      ...before.letters.slice(0, -4),
+      { ...second, expired: true },
+      busy,
+      lost,
+    ])
+    const badge = f.counts.at(-1)!
+    assert.deepEqual([badge.pending, badge.urgent, badge.unknown, badge.full], [57, 0, 1, false])
+    assert.match((await f.execute(old)).error!, /确认已过期/)
+    const clear = { op: 'clearDone', version: box.version } as const
+    for (const row of [busy, lost]) {
+      assert.ok((await f.execute({ ...clear, ids: [second.id, row.id] })).error)
+      assert.deepEqual(f.read(), box)
+    }
+    await f.run({ ...clear, ids: [second.id] })
+    ack()
+    const final = (await result).inbox
+    assert.deepEqual(
+      final.letters.slice(-2).map((m) => m.state),
+      ['sent', 'unknown'],
+    )
+    assert.deepEqual(final.letters.slice(0, -2), box.letters.slice(0, -3))
+    assert.deepEqual(f.sent, [])
+  })
+}

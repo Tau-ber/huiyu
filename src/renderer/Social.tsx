@@ -59,7 +59,7 @@ import { PhraseButton, type DialDraft } from './Phrases'
 import { ReplyDial, type ReplyControls, type ReplyInput } from './ReplyDial'
 import { useReviewSaves } from './ReviewSaves'
 import { ReplySuggestion, type DraftRequest, type DraftOffer } from './ReplySuggestion'
-import { matchesNotice, type NoticeTarget, type Destination } from '../shared/reminder'
+import { matchesNotice, noticeTimeChanged, type NoticeTarget, type Destination } from '../shared/reminder'
 import { defaults, expired, nextPending, pending, resultList, type Filters } from '../shared/inbox'
 import { discardPreview, type DiscardPreview } from '../shared/clear-preview'
 import { DiscardDialog, InboxList, ThreadActions, Deadline, useNow } from './Inbox'
@@ -154,7 +154,7 @@ export default function Mailbox({
     })
   }, [box, write])
   const first = useRef(!direct)
-  const apply = (b: Inbox, verified = false) => {
+  const apply = (b: Inbox, checked?: { badge: SocialCount; time: number }) => {
     if (newest.current && newest.current.version > b.version) return
     newest.current = b
     saves.observe(b)
@@ -169,7 +169,9 @@ export default function Mailbox({
     setBox(b)
     if (first.current) {
       first.current = false
-      if (notice && !verified) {
+      // Keep the notice and its destination on the same side of the deadline.
+      const time = checked?.time ?? Date.now()
+      if (notice && (!checked || !matchesNotice(notice, checked.badge, b, time))) {
         select(initialPlatform ?? b.links.find((l) => l.phase !== 'off')?.platform ?? 'qq')
         fail('这条提醒已变化，请在列表中重新选择。')
         return
@@ -187,7 +189,6 @@ export default function Mailbox({
         diagnose(p)
         return
       }
-      const time = Date.now()
       const candidates = resultList(b.letters, filter, visibleDrafts(b.letters, saved, time), time)
       const start =
         destination === 'unknown' ? saves.jobs.first(candidates) : candidates.find((x) => pending(x, time))
@@ -200,32 +201,36 @@ export default function Mailbox({
   useEffect(() => {
     if (newest.current && newest.current.version >= version) return
     let alive = true
-    void window.companion
-      .social({ op: 'read' })
-      .then(async (r) => {
-        if (!alive) return
-        if (r.error) throw new Error()
-        let verified = false
-        if (notice && first.current) {
-          // The first read can cross a reconnect. Match it to a subsequent
-          // badge, even when the replacement has the same title and count.
-          const fresh = await window.companion.socialBadge()
-          if (!alive || !first.current) return
-          if (fresh.version < Math.max(notified.current, r.inbox.version)) throw new Error()
-          updateBadge(fresh)
-          if (fresh.version > r.inbox.version) {
-            // A newer badge triggers a fresh list read, never show the old one.
-            if (fresh.version === version) refresh((v) => v + 1)
-            return
-          }
-          verified = matchesNotice(notice, fresh, r.inbox, Date.now())
+    async function read(recheck = true): Promise<void> {
+      const r = await window.companion.social({ op: 'read' })
+      if (!alive) return
+      if (r.error) throw new Error()
+      let checked: { badge: SocialCount; time: number } | undefined
+      if (notice && first.current) {
+        // The first read can cross a reconnect. Match it to a subsequent
+        // badge, even when the replacement has the same title and count.
+        const fresh = await window.companion.socialBadge()
+        if (!alive || !first.current) return
+        if (fresh.version < Math.max(notified.current, r.inbox.version)) throw new Error()
+        const time = Date.now()
+        // The old list and badge may both predate sleep. Read the pair once
+        // more before displaying either, without waiting for a pushed count.
+        if (recheck && fresh.version === r.inbox.version && noticeTimeChanged(fresh, r.inbox, time))
+          return read(false)
+        updateBadge(fresh)
+        if (fresh.version > r.inbox.version) {
+          // A newer badge triggers a fresh list read, never show the old one.
+          if (fresh.version === version) refresh((v) => v + 1)
+          return
         }
-        if (!newest.current) fail('')
-        apply(r.inbox, verified)
-      })
-      .catch(() => {
-        if (alive) fail('未能读取社交消息。')
-      })
+        checked = { badge: fresh, time }
+      }
+      if (!newest.current) fail('')
+      apply(r.inbox, checked)
+    }
+    void read().catch(() => {
+      if (alive) fail('未能读取社交消息。')
+    })
     return () => {
       alive = false
     }

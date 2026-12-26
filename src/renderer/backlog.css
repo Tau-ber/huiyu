@@ -13,6 +13,10 @@ dialog[open]:has(> .backlog-footer) {
 .backlog-capacity span {
   font-size: 13px;
 }
+.backlog-next {
+  white-space: nowrap;
+  font-weight: 600;
+}
 .backlog-history {
   display: block;
   margin-top: 4px;
