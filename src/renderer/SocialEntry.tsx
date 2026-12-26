@@ -27,6 +27,7 @@ import {
   type NoticeTarget,
 } from '../shared/reminder'
 import { QuietContext } from './QuietContext'
+import { ReviewSaves } from './ReviewSaves'
 const Mailbox = lazy(() => import('./Social'))
 export type MailControl = {
   start(): void
@@ -151,7 +152,7 @@ export function SocialEntry({
     return off
   }, [updateIfNew])
   return (
-    <>
+    <ReviewSaves>
       <button
         onClick={() => show({ kind: 'all' })}
         aria-label="社交消息"
@@ -270,6 +271,6 @@ export function SocialEntry({
           </Suspense>,
           document.body,
         )}
-    </>
+    </ReviewSaves>
   )
 }

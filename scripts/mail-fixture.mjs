@@ -175,6 +175,9 @@ export async function inboxReadGate({ app, page }) {
     const gate = (globalThis.mailTest = {
       next: null,
       ops: [],
+      calls: [],
+      delayed: [],
+      waiting: null,
       closed: [],
       badge: null,
       release: null,
@@ -189,31 +192,55 @@ export async function inboxReadGate({ app, page }) {
     }
     ipcMain._invokeHandlers.set(channel, async (event, c) => {
       gate.ops.push(c.op)
+      // In-memory identifiers only. Never record credentials, tokens or text.
+      if (['draft', 'confirm', 'reply', 'reviewReply', 'demoDrop', 'demo'].includes(c.op))
+        gate.calls.push({ op: c.op, id: c.id, platform: c.platform, replace: c.replaceIds })
       if (c.op === 'cancel') gate.closed.push(c.id)
-      const draft = gate.next === 'draft' || gate.next === 'draftError'
+      const draft = gate.next === 'draft' || gate.next === 'draftError' || gate.next === 'draftRequest'
+      const review = ['reviewRequest', 'reviewResult', 'reviewError'].includes(gate.next)
       const cleanup = gate.next === 'clearResult' || gate.next === 'clearRequest'
       const single = gate.next === 'discardRequest' || gate.next === 'discardResult'
       const reconnect = gate.next === 'reconnectRequest' || gate.next === 'reconnectResult'
       const target =
         gate.next === 'badge'
           ? 'badge'
-          : reconnect
-            ? 'demo'
-            : single
-              ? 'discard'
-              : cleanup
-                ? 'clearDone'
-                : draft
-                  ? 'confirm'
-                  : 'read'
+          : review
+            ? 'reviewReply'
+            : reconnect
+              ? 'demo'
+              : single
+                ? 'discard'
+                : cleanup
+                  ? 'clearDone'
+                  : draft
+                    ? 'confirm'
+                    : 'read'
       const gated = c.op === target && gate.next
       if (gated) gate.next = null
       if (gated === 'clearRequest' || gated === 'discardRequest' || gated === 'reconnectRequest') {
         await hold()
         return handler(event, c)
       }
-      const response = await handler(event, c)
+      if (gated === 'reviewError') {
+        // Simulate a local failure before recording anything. Keep a real snapshot.
+        await hold()
+        return { ...(await handler(event, { op: 'read' })), error: '本机测试未能保存核实结果' }
+      }
+      const before = gated === 'draftRequest' || gated === 'reviewRequest'
+      const task = before ? hold().then(() => handler(event, c)) : handler(event, c)
+      if (before) gate.waiting = task
+      const response = await task
       if (!gated) return response
+      if (draft || review) {
+        gate.delayed.push({
+          op: c.op,
+          id: c.id,
+          version: response.inbox.version,
+          error: !!response.error,
+          draft: typeof response.draft === 'string',
+        })
+        if (before) return response
+      }
       if (gated === 'badge') gate.badge = response
       if (draft && typeof response.draft !== 'string') throw Error('预期本地拟稿结果')
       if (gated === 'error') return { ...response, error: '本机测试读取失败' }
@@ -258,12 +285,15 @@ export async function inboxReadGate({ app, page }) {
     }
   }
   const release = async () => {
-    const ok = await app.evaluate(() => {
+    const ok = await app.evaluate(async () => {
       const g = globalThis.mailTest
       if (!g.release) return false
       const done = g.release
       g.release = null
       done()
+      // A request held before execution must actually finish before UI checks.
+      await g.waiting
+      g.waiting = null
       return true
     })
     assert.ok(ok)
@@ -280,7 +310,9 @@ export async function inboxReadGate({ app, page }) {
     })
   const closedLetters = () => app.evaluate(() => [...globalThis.mailTest.closed])
   const heldBadge = () => app.evaluate(() => globalThis.mailTest.badge)
-  return { gate, ops, held, release, restore, closedLetters, heldBadge }
+  const calls = () => app.evaluate(() => globalThis.mailTest.calls)
+  const delayed = () => app.evaluate(() => globalThis.mailTest.delayed)
+  return { gate, ops, held, release, restore, closedLetters, heldBadge, calls, delayed }
 }
 
 export function mailControlFit(scope) {

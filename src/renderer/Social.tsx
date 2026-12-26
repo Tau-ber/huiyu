@@ -56,6 +56,7 @@ import { Health, Replacement } from './Health'
 import { Quiet } from './Quiet'
 import { PhraseButton, type DialDraft } from './Phrases'
 import { ReplyDial, type ReplyControls, type ReplyInput } from './ReplyDial'
+import { useReviewSaves } from './ReviewSaves'
 import { ReplySuggestion, type DraftRequest, type DraftOffer } from './ReplySuggestion'
 import { matchesNotice, type NoticeTarget, type Destination } from '../shared/reminder'
 import { defaults, expired, nextPending, pending, resultList, type Filters } from '../shared/inbox'
@@ -70,7 +71,11 @@ const notes = {
   telegram:
     '使用 @BotFather 创建的专用机器人，仅收私聊文字。连接后会消费机器人的更新，请勿与其他应用或 Webhook 共用。',
 }
-type Act = (command: SocialCommand, current?: () => boolean) => Promise<SocialResult | undefined>
+type Act = (
+  command: SocialCommand,
+  current?: () => boolean,
+  draftOwner?: Letter,
+) => Promise<SocialResult | undefined>
 
 export default function Mailbox({
   device,
@@ -236,13 +241,24 @@ export default function Mailbox({
   useLayoutEffect(() => {
     visit.current++
   }, [opened, changed])
-  const act: Act = async (command, current) => {
+  const act: Act = async (command, current, draftOwner) => {
     const start = visit.current
-    const relevant = () => visit.current === start && (!current || current())
+    const relevant = () =>
+      visit.current === start &&
+      (!current || current()) &&
+      (!draftOwner ||
+        sameReply(
+          draftOwner,
+          newest.current?.letters.find((m) => m.id === draftOwner.id),
+          Date.now(),
+        ))
     fail('')
     try {
       const reply = await window.companion.social(command)
       apply(reply.inbox)
+      // A disconnected letter can still be on screen when a draft finishes.
+      // Keep the inbox update, but drop obsolete previews and errors.
+      if (draftOwner && !relevant()) return
       if (reply.error) {
         if (relevant()) fail(reply.error)
         return
@@ -1052,7 +1068,7 @@ function ReadLetter({
     command.current = job
     warn('')
     wait(true)
-    const r = await act(c, () => command.current === job)
+    const r = await act(c, () => command.current === job, request?.letter)
     if (command.current !== job) return
     command.current = undefined
     wait(false)
@@ -1363,7 +1379,8 @@ function LetterCheck({ m, act }: { m: Letter; act: Act }) {
   const [open, show] = useState(false)
   const [choice, choose] = useState<ReviewOutcome>()
   const [checked, check] = useState(false)
-  const [busy, wait] = useState(false)
+  const saves = useReviewSaves()
+  const saving = saves.pending.get(m.id)
   const localTime = (n?: number) =>
     n === undefined ? '' : new Date(n).toLocaleString('zh-CN', { hour12: false })
   const reviewed = m.state === 'reviewed'
@@ -1372,12 +1389,10 @@ function LetterCheck({ m, act }: { m: Letter; act: Act }) {
     choose(undefined)
     check(false)
   }
-  const save = async () => {
-    if (!choice || !checked || busy) return
-    wait(true)
-    await act({ op: 'reviewReply', id: m.id, checked, outcome: choice })
-    wait(false)
+  const save = () => {
+    if (!choice || !checked || saving || reviewed) return
     close()
+    void saves.run(m.id, choice, () => act({ op: 'reviewReply', id: m.id, checked: true, outcome: choice }))
   }
   return (
     <section tabIndex={-1} className={'letter-check' + (reviewed ? ' reviewed' : '')}>
@@ -1389,6 +1404,8 @@ function LetterCheck({ m, act }: { m: Letter; act: Act }) {
       <p className="attempt-text">{m.attempt}</p>
       {reviewed ? (
         <small>于 {localTime(m.reviewedAt)} 人工记录。仅在本机标记，不计入已回复，不会重发。</small>
+      ) : saving ? (
+        <p role="status">正在保存「{reviewOutcomes[saving]}」，可以先查看其他来信。</p>
       ) : (
         <>
           <p>
@@ -1402,7 +1419,7 @@ function LetterCheck({ m, act }: { m: Letter; act: Act }) {
           </button>
         </>
       )}
-      {open && !reviewed && (
+      {open && !reviewed && !saving && (
         <Modal title="记录核实结果" close={close} stepBackOnEscape>
           <div className="attempt-detail">
             <strong>
@@ -1441,7 +1458,7 @@ function LetterCheck({ m, act }: { m: Letter; act: Act }) {
             <button autoFocus onClick={close}>
               取消
             </button>
-            <button className="primary" disabled={!checked || !choice || busy} onClick={save}>
+            <button className="primary" disabled={!checked || !choice || !!saving} onClick={save}>
               保存到本机
             </button>
           </div>

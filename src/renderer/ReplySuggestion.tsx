@@ -81,7 +81,7 @@ export function ReplySuggestion({
     wait(true)
     fail('')
     try {
-      const latest = await readInbox()
+      const latest = await readInbox(() => !disposed.current)
       if (disposed.current) return
       if (!active()) return fail('窗口状态已变化，请再次核对。')
       if (
