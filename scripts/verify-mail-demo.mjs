@@ -638,8 +638,26 @@ await offlineWindow('mail-demo', async (ctx) => {
       after,
     )
     await click('社交消息')
-    await list(5, 2, 2)
+    // The inbox header, review button and cleanup preview have distinct totals.
+    await waitCount(5)
+    assert.equal(await q('.inbox-heading small').innerText(), '5 条 · 2 待回复')
+    await visible(btn('1 待核实'))
+    assert.equal((await clear.innerText()).trim(), '清理已处理 2')
     const final = await inspect()
+    assert.deepEqual(
+      final.letters.filter((l) => l.state === 'unknown'),
+      [attempt],
+    )
+    await clear.click()
+    const preview = q('dialog[aria-label="清理已处理的来信？"]')
+    await visible(preview)
+    const names = await preview.locator('.clear-preview > div > p:first-of-type').allTextContents()
+    assert.deepEqual(names.sort(), [group, tg].sort())
+    await preview.getByRole('button', { name: '取消', exact: true }).click()
+    await preview.waitFor({ state: 'detached' })
+    assert.deepEqual(await inspect(), final)
+    console.log('  收尾核对 · 5 条 / 2 待回复 / 1 待核实 / 可清理 2 条，只有已回复和已过期，取消后未移除')
+
     assert.deepEqual(final.letters, ended.letters)
     assert.deepEqual(final.links, ended.links)
     await finish(final, events, ['example'])
