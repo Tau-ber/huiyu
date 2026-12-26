@@ -3,8 +3,8 @@
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-export function saveTour(slides, subject, reconnect) {
-  const heading = reconnect ? '四封信 · 断线再连接' : '同名的四封信'
+export function saveTour(slides, subject, { reconnect, expiry }) {
+  const heading = expiry ? '四封信 · 唤醒后再核对' : reconnect ? '四封信 · 断线再连接' : '同名的四封信'
   const folder = mkdtempSync(resolve(import.meta.dirname, '../.tmp/mail-tour-'))
   const trace = slides.map(({ image, ...step }) => step)
   writeFileSync(join(folder, 'steps.json'), JSON.stringify({ subject, steps: trace }, null, 2) + '\n')
@@ -45,8 +45,9 @@ figcaption{margin:12px 0}
 article{background:#fff;border:1px solid var(--line);border-radius:18px;padding:clamp(18px,2vw,30px)}
 h2{font-size:clamp(22px,1.85vw,28px);margin:9px 0 14px;line-height:1.35;text-wrap:balance}
 #page{font:600 14px ui-monospace,monospace;letter-spacing:.08em;color:var(--sea)}
+#clock{font-size:14px;color:#075950;background:#e6f2ee;border-radius:8px;padding:6px 10px;margin:7px 0 12px;font-variant-numeric:tabular-nums}
 #result{border-left:3px solid #5aa38e;font-size:15px;padding:10px 14px;background:#f0f7f4;margin:19px 0}
-dl{display:grid;grid-template-columns:repeat(${reconnect ? 6 : 5},1fr);text-align:center;margin:9px 0 17px}
+dl{display:grid;grid-template-columns:repeat(${slides[0].counts.length},1fr);text-align:center;margin:9px 0 17px}
 dt{color:var(--light);font-size:13px}
 dd{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
 nav{border-top:1px solid var(--line);padding-top:19px;margin-top:20px}
@@ -69,7 +70,7 @@ dialog img{width:1180px;max-width:none}
 <article>
 <div aria-live="polite">
 <div class="line"><span id="page"></span><small>连续操作记录</small></div>
-<h2 id="title"></h2><p id="instruction"></p>
+<h2 id="title"></h2><p id="clock" hidden></p><p id="instruction"></p>
 <p id="result"></p>
 <div class="line"><small>全箱实测</small><small id="input"></small></div>
 <dl></dl>
@@ -87,7 +88,7 @@ const frames=JSON.parse(get('frames').textContent)
 const zoom=document.querySelector('dialog')
 let current=0
 const num=n=>String(n).padStart(2,'0')
-const counts=['总数','待回复','待核实','已核实','已回复','已失效'].slice(0,frames[0].counts.length).map(label=>{
+const counts=['总数','待回复','待核实','已核实','已回复','${expiry ? '已过期' : '已失效'}'].slice(0,frames[0].counts.length).map(label=>{
   const item=document.createElement('div'),term=document.createElement('dt'),value=document.createElement('dd')
   term.textContent=label
   item.append(term,value)
@@ -104,6 +105,14 @@ function show(i){
   get('jump').selectedIndex=current
   get('page').textContent=num(current+1)+' / '+frames.length
   for(const key of ['title','instruction','result']) get(key).textContent=step[key]
+  get('clock').hidden=!step.clock
+  if(step.clock){
+    const {offset,urgent}=step.clock
+    const distance=Math.abs(offset)
+    const value=distance===600001?'10 分钟零 1 毫秒':distance%60000===0?distance/60000+' 分钟':distance%1000===0?distance/1000+' 秒':distance+' 毫秒'
+    const label=offset===0?'恰好到期':(offset<0?'到期前 ':'到期后 ')+value
+    get('clock').textContent='模拟时钟 · '+label+' · 临期 '+urgent+' 封'
+  }
   get('input').textContent='累计旋转 '+step.turns+' 格 · 按下 '+step.presses+' 次'
   get('shot').alt=step.title+' · '+step.result
   get('shot').src='data:image/png;base64,'+step.image

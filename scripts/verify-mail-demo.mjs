@@ -6,20 +6,27 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { offlineWindow } from './offline-window.mjs'
 import { quietStatus } from './quiet-electron.mjs'
-import { inboxReadGate } from './mail-fixture.mjs'
+import { inboxReadGate, setMailTime } from './mail-fixture.mjs'
 import { suggestionFixture } from './suggestion-fixture.mjs'
 import { saveTour } from './mail-demo-report.mjs'
 
 const options = process.argv.slice(2)
 assert.ok(
   new Set(options).size === options.length &&
+    !(options.includes('--expiry') && options.includes('--reconnect')) &&
     options.every(
-      (arg, i) => arg === '--report' || arg === '--reconnect' || (i === 0 && arg === '--packaged'),
+      (arg, i) =>
+        arg === '--report' ||
+        arg === '--expiry' ||
+        arg === '--reconnect' ||
+        (i === 0 && arg === '--packaged'),
     ),
-  '用法 node scripts/verify-mail-demo.mjs [--packaged] [--report] [--reconnect]',
+  '用法 node scripts/verify-mail-demo.mjs [--packaged] [--report] [--reconnect | --expiry]',
 )
 const report = options.includes('--report')
 const reconnect = options.includes('--reconnect')
+const expiry = options.includes('--expiry')
+const extended = reconnect || expiry
 const slides = []
 let subject = '开发版'
 await offlineWindow('mail-demo', async (ctx) => {
@@ -77,7 +84,7 @@ await offlineWindow('mail-demo', async (ctx) => {
     await visible(selected.locator('.mail-dot.' + platform))
     if (body !== undefined) assert.equal(await draft().inputValue(), body)
   }
-  async function slide(title, instruction, result, expected, events) {
+  async function slide(title, instruction, result, expected, events, clock) {
     const box = await inspect()
     const count = (state) => box.letters.filter((l) => l.state === state).length
     const counts = [
@@ -87,7 +94,7 @@ await offlineWindow('mail-demo', async (ctx) => {
       count('reviewed'),
       count('sent'),
     ]
-    if (reconnect) {
+    if (extended) {
       const inactive = box.letters.filter((l) => l.state === 'pending' && l.expired).length
       counts[1] -= inactive
       counts.push(inactive)
@@ -97,7 +104,7 @@ await offlineWindow('mail-demo', async (ctx) => {
     assert.ok(
       box.letters.every(
         (l) =>
-          l.demo && l.author === '小禾' && !l.working && (!l.expired || (reconnect && l.platform === 'qq')),
+          l.demo && l.author === '小禾' && !l.working && (!l.expired || (extended && l.platform === 'qq')),
       ),
     )
     assert.equal(box.discarded, 0)
@@ -123,6 +130,7 @@ await offlineWindow('mail-demo', async (ctx) => {
       counts,
       turns: observed.filter((v) => v !== push).length,
       presses: observed.filter((v) => v === push).length,
+      ...(clock && { clock }),
       image: (await page.screenshot({ scale: 'css' })).toString('base64'),
     })
   }
@@ -146,7 +154,10 @@ await offlineWindow('mail-demo', async (ctx) => {
     )
     assert.equal((await clear.innerText()).trim(), '清理已处理' + (eligible ? ' ' + eligible : ''))
   }
-  console.log('全箱 · 总数 / 待回复 / 待核实 / 已核实 / 已回复' + (reconnect ? ' / 已失效' : ''))
+  console.log(
+    '全箱 · 总数 / 待回复 / 待核实 / 已核实 / 已回复' +
+      (expiry ? ' / 已过期' : reconnect ? ' / 已失效' : ''),
+  )
   assert.deepEqual((await inspect()).letters, [])
   const initial = await m.read()
   assert.equal(initial.service, 'demo')
@@ -308,13 +319,14 @@ await offlineWindow('mail-demo', async (ctx) => {
   await list(4, 2, 1)
   await slide(
     '无回执时先停下',
-    reconnect
+    extended
       ? '确认模拟无回执。先核对日语私聊的尝试文字，保持社交消息打开。'
       : '确认模拟无回执。查看尝试发送的原文，再关闭社交消息。',
     'QQ 仍待核实，已回复数没有增加。此时可清理的仍只有 Telegram。',
     waiting,
     back,
   )
+  if (expiry) return expiryTour()
   if (reconnect) return reconnectTour()
   await close()
   const notice = q('.mail-notice').filter({ hasText: '1 条回复待核实' })
@@ -440,6 +452,229 @@ await offlineWindow('mail-demo', async (ctx) => {
     await inputs.dispose()
     await log.restore()
     await quietStatus(app)
+  }
+
+  async function expiryTour() {
+    const sheet = q('dialog[aria-label="提醒与免打扰"]')
+    const platforms = sheet.locator('.quiet-platforms')
+    const before = [4, 2, 1, 0, 1, 0]
+    const after = [4, 1, 1, 0, 1, 1]
+    const base = row(uncertain, group)
+    let mark
+    async function time(item, offset, urgent, wake = true) {
+      await setMailTime(ctx, item.expiresAt + offset, wake)
+      const badge = await page.evaluate(() => window.companion.socialBadge())
+      const counts = (b) => [b.pending, b.urgent, b.unknown]
+      assert.deepEqual(counts(badge), [offset < 0 ? 2 : 1, urgent, 1])
+      assert.deepEqual(counts(badge.byPlatform.qq), [offset < 0 ? 1 : 0, urgent, 1])
+      assert.deepEqual(counts(badge.byPlatform.weixin), [1, 0, 0])
+      const nav = btn('社交消息').locator(
+        urgent ? '.social-unread.important' : '.social-unread:not(.important)',
+      )
+      await visible(nav.filter({ hasText: badge.pending + ' 待回复' }))
+      const box = await inspect()
+      assert.equal(box.version, badge.version)
+      assert.deepEqual(row(box, qq), attempt)
+      assert.deepEqual(row(box, wx), row(start, wx))
+      assert.deepEqual(row(box, tg), row(start, tg))
+      assert.deepEqual(stats(box), stats(uncertain))
+      assert.equal(!!row(box, item.text).expired, offset >= 0)
+      mark = { offset, urgent: badge.urgent }
+      console.log('  距截止的毫秒偏移', offset, '临期', badge.urgent)
+    }
+    const record = (title, instruction, result, counts, events = back) =>
+      slide(title, instruction, result, counts, events, mark)
+    async function reminders(urgent, available) {
+      if (!(await sheet.isVisible())) await click('提醒与免打扰')
+      await visible(sheet)
+      const groupFor = (name) => platforms.getByRole('group', { name, exact: true })
+      assert.equal(await platforms.getByRole('group').count(), 2)
+      await visible(groupFor('QQ').getByText('1 待核实', { exact: true }))
+      await visible(groupFor('微信').getByText('1 待回复', { exact: true }))
+      const soon = groupFor('QQ').getByText('1 即将到期', { exact: true })
+      const pending = groupFor('QQ').getByText('1 待回复', { exact: true })
+      if (urgent) await visible(soon)
+      if (available && !urgent) await visible(pending)
+      assert.equal(await soon.count(), urgent)
+      assert.equal(await pending.count(), available - urgent)
+      assert.doesNotMatch(await sheet.innerText(), /图书馆|日语|今晚|小禾/)
+    }
+    const leave = () => sheet.getByTitle('关闭', { exact: true }).click()
+    const expiredRow = async (text) => {
+      await visible(letter(text).filter({ hasText: '已过期' }))
+      await controls(text, 'qq')
+      await visible(q('.letter-view').filter({ hasText: '已超过回复时限' }))
+      assert.equal(await draft().count(), 0)
+    }
+    // Set both clocks to the same absolute instant. Only re-arm timers at
+    // safe intervals, never with a frozen clock 1 ms before a boundary.
+    await time(base, -600001, 0, false)
+    await reminders(0, 1)
+    await record(
+      '临期提醒开始前',
+      '打开「提醒与免打扰」。后台把模拟时钟设在群聊截止前十分钟零一毫秒。',
+      'QQ 私聊待核实。群聊和微信都还可以回复，尚无临期提醒。',
+      before,
+    )
+    await time(base, -600000, 1)
+    await visible(letter(group).locator('.reply-time.urgent'))
+    await reminders(1, 1)
+    await record(
+      '刚进入十分钟提醒',
+      '保持提醒面板打开。模拟时钟前进一毫秒，来到截止前十分钟。',
+      'QQ 一封即将到期，另一封仍待核实。微信一封待回复。提醒没有显示消息正文。',
+      before,
+    )
+    await leave()
+    await letter(group).click()
+    await controls(group, 'qq', draftGroup)
+    await time(base, -30000, 1)
+    await click('核对回复')
+    await visible(btn('确认模拟回复'))
+    assert.match(await s.send.innerText(), /群聊/)
+    assert.equal(await s.send.locator('.review-peer p').textContent(), group)
+    assert.equal(await s.send.locator('.social-review').textContent(), draftGroup)
+    await time(base, -1, 1, false)
+    await visible(s.send.locator('.reply-time').filter({ hasText: '剩 1 秒' }))
+    await record(
+      '截止前一毫秒',
+      '提前三十秒打开群聊回复核对页，停在确认按钮前。模拟时钟推进到最后一毫秒。',
+      '原信和手写回复仍可核对。界面按秒向上取整。此时没有点确认。',
+      before,
+    )
+    await time(base, 0, 0)
+    await s.send.waitFor({ state: 'hidden' })
+    await expiredRow(group)
+    await list(4, 1, 2)
+    const ended = await inspect()
+    assert.deepEqual(
+      ended.letters,
+      uncertain.letters.map((l) => (l.id === base.id ? { ...l, expired: true } : l)),
+    )
+    await record(
+      '正好到期，核对页关闭',
+      '模拟在群聊回复期限到达时唤醒。原确认页应自动关闭，仍能查看原信。',
+      '旧确认没有提交。只给群聊标记过期，私聊的待核实状态和尝试文字保留。',
+      after,
+    )
+    await time(base, 1, 0)
+    await reminders(0, 0)
+    await record(
+      '唤醒后再看提醒',
+      '再次打开提醒面板，核对各平台的待办。',
+      '临期提醒已退出。QQ 待核实、微信待回复各一封，均可继续处理。',
+      after,
+    )
+    await leave()
+
+    const writing = '要把读书笔记整理一下吗？'
+    const originalDraft = '我整理前两章。'
+    await ctx.writeMessage('小禾', writing)
+    const second = row(await inspect(), writing)
+    await draft().fill(originalDraft)
+    await time(second, -30000, 1)
+    await s.compare('ask')
+    await click('替换全文')
+    await s.suggestion.fill('我今晚把前两章发给你。')
+    assert.equal(await s.original.textContent(), originalDraft)
+    assert.equal(await s.output.textContent(), '我今晚把前两章发给你。')
+    await record(
+      '改写中的第二封',
+      '仍用当前收件箱。新增一封 QQ 笔记私聊，先写原稿，再生成并编辑本地拟稿。先别采用。',
+      '手写原稿和拟稿可以对照。第一封群聊已经过期，微信草稿仍在。',
+      [5, 2, 1, 0, 1, 1],
+    )
+    await time(second, 1000, 0)
+    await s.idle()
+    await expiredRow(writing)
+    assert.doesNotMatch(await q('.letter-view').innerText(), /前两章/)
+    await record(
+      '跨过期限，拟稿退出',
+      '模拟唤醒时已经超过第二封信的期限一秒。核对拟稿窗口和回复框。',
+      '未采用的改写随窗口关闭。过期原信保留，手写稿退出可回复草稿列表。',
+      [5, 1, 1, 0, 1, 2],
+    )
+
+    const last = '下午几点碰面？'
+    await ctx.writeMessage('小禾', last, true)
+    const third = row(await inspect(), last)
+    await draft().fill('三点半。')
+    await time(third, -30000, 1)
+    await m.enter()
+    await m.count(3)
+    await m.choice(last)
+    await record(
+      '预选第三封',
+      '再模拟一条 QQ 群聊，写好回复并打开「旋钮选信」。停在碰面问题上。',
+      '还有三项可选。当前预选是临期群聊，旁边是待核实的私聊和微信草稿。',
+      [6, 2, 1, 0, 1, 2],
+    )
+    await time(third, 0, 0)
+    await m.count(2)
+    await visible(m.root.getByRole('alert').filter({ hasText: '重新选择' }))
+    const press = m.root.getByTitle(push, { exact: true })
+    await press.click()
+    await press.click()
+    assert.equal(await m.current.count(), 0)
+    assert.ok(await btn('打开来信').isDisabled())
+    await m.opened(last)
+    const remaining = [6, 1, 1, 0, 1, 3]
+    const ignored = [...back, push, push]
+    await record(
+      '连按两次不跳信',
+      '第三封到期后直接按两次中间旋钮。先不要转动。',
+      '失效预选已清空。列表仍有两项，连按没有打开下一封。',
+      remaining,
+      ignored,
+    )
+    await select(left, wx, 'weixin')
+    await open(wx, 'weixin', edited)
+    const events = [...ignored, left, push]
+    await status.selectOption('draft')
+    await list(1, 1, 0)
+    await controls(wx, 'weixin', edited)
+    await record(
+      '重选后回到微信',
+      '逆时针转一格并按下，筛选「有草稿」。',
+      '只剩微信第二版。三封过期信都没有可用草稿。',
+      remaining,
+      events,
+    )
+    await status.selectOption('all')
+    await list(6, 1, 4)
+    await letter(tg).click()
+    assert.equal(await q('.mine-bot').innerText(), accepted)
+    await letter(qq).click()
+    await visible(card)
+    assert.equal(await card.locator('.attempt-text').innerText(), question)
+    assert.equal(await draft().count(), 0)
+    const final = await inspect()
+    assert.deepEqual(final.letters, [
+      { ...third, expired: true },
+      { ...second, expired: true },
+      ...ended.letters,
+    ])
+    await record(
+      '待核实证据仍在',
+      '回到全部来信。核对 Telegram 排序建议，再打开最初的 QQ 日语私聊。',
+      '尝试文字、尝试时间和桌面输入未改变。三封过期，一封待回复，一封待核实，一封已回复。QQ 没有补发。',
+      remaining,
+      events,
+    )
+    // Include all ten read-only badge probes in the sequence. No extra confirm may slip in.
+    const probes = (n) => Array(n).fill('badge')
+    await finish(final, events, [
+      ...probes(3),
+      'reply',
+      ...probes(3),
+      'example',
+      'badge',
+      'draft',
+      'confirm',
+      'badge',
+      'example',
+      ...probes(2),
+    ])
   }
 
   async function reconnectTour() {
@@ -620,9 +855,11 @@ await offlineWindow('mail-demo', async (ctx) => {
     await finish(fresh, done, ['demoDrop', 'reviewReply', 'demo'])
   }
 })
-if (report) saveTour(slides, subject, reconnect)
+if (report) saveTour(slides, subject, { reconnect, expiry })
 console.log(
-  reconnect
-    ? '通过 · 断线后取消不清信，核实后重新确认，仅替换两封 QQ。新旧同文不串稿，其他平台及桌面输入完整，旋钮七格按六次，无补发'
-    : '通过 · 单窗口四封同名来信，旋钮转四格按三次。一次无回执、一次人工核实、只清一封，未重发，三封记录与三份草稿完整',
+  expiry
+    ? '通过 · 同箱三次到期，旧确认和未采用改写退出，旋钮连按未开邻信，微信、待核实、已回复和桌面输入保留'
+    : reconnect
+      ? '通过 · 断线后取消不清信，核实后重新确认，仅替换两封 QQ。新旧同文不串稿，其他平台及桌面输入完整，旋钮七格按六次，无补发'
+      : '通过 · 单窗口四封同名来信，旋钮转四格按三次。一次无回执、一次人工核实、只清一封，未重发，三封记录与三份草稿完整',
 )

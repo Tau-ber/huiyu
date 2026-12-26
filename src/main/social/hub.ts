@@ -127,9 +127,9 @@ export class SocialHub {
     this.deadline = Infinity
     this.change()
   }
-  private checkTime() {
+  private checkTime(now = Date.now()) {
     // Recheck wall time after sleep/resume even if the timer has not fired.
-    if (Date.now() >= this.deadline) this.change()
+    if (now >= this.deadline) this.change(now)
   }
   private scheduleExpiry(now: number) {
     let next = Infinity
@@ -161,16 +161,17 @@ export class SocialHub {
     )
     this.expiryTimer.unref()
   }
-  private change() {
+  private change(now = Date.now()) {
     if (this.closed) return
-    const now = Date.now()
     this.scheduleExpiry(now)
     this.version++
     this.notify(this.counts(now))
   }
   badge() {
-    this.checkTime()
-    return this.counts(Date.now())
+    // A deadline crossed between two reads must not change counts under the same version.
+    const now = Date.now()
+    this.checkTime(now)
+    return this.counts(now)
   }
   private counts(now: number) {
     return socialCount(

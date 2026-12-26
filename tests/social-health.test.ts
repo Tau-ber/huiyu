@@ -399,3 +399,114 @@ test('满箱按可替换空间判断，待核实和发送中受保护，失效�
   assert.equal(f.badge().full, false)
   assert.equal(f.badge().unknown, 1)
 })
+
+test('读取角标不会用同一版本给出两种到期计数', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: fixed })
+  const f = fixture(t)
+  const l = await f.open()
+  const deadline = fixed + 1000
+  l.deliver('boundary', { expiresAt: deadline })
+  const last = f.badge()
+  assert.equal(last.urgent, 1)
+  let reads = 0
+  t.mock.method(Date, 'now', () => (reads++ === 0 ? deadline - 1 : deadline))
+  const before = f.hub.badge()
+  assert.deepEqual(before, last)
+  const after = f.hub.badge()
+  assert.deepEqual(after, f.badge())
+  assert.equal(after.version, last.version + 1)
+  assert.deepEqual([after.pending, after.urgent], [0, 0])
+})
+
+test('唤醒时两封同时到期，下一封晚一毫秒，旧确认不能发送或波及待核实项', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: fixed })
+  const f = fixture(t)
+  await f.run({ op: 'demo', platform: 'weixin' })
+  const l = await f.open()
+  const deadline = fixed + 30000
+  l.deliver('uncertain', {
+    expiresAt: deadline,
+    reply: async () => {
+      throw Error('模拟无回执')
+    },
+  })
+  assert.ok((await f.hub.run(await f.prepare())).error)
+  assert.equal(f.read().letters[0].state, 'unknown')
+  const keep = f.read().letters
+  let calls = 0
+  for (const n of [1, 2, 3])
+    l.deliver('group-' + n, {
+      group: true,
+      expiresAt: n === 1 ? deadline + 1 : deadline,
+      reply: async () => {
+        calls++
+      },
+    })
+  t.mock.timers.setTime(deadline - 1)
+  const old = await f.prepare()
+  const tally = () => [f.badge().pending, f.badge().urgent, f.badge().unknown]
+  assert.deepEqual(tally(), [4, 3, 1])
+  const n = f.counts.length
+  t.mock.timers.setTime(deadline)
+  f.hub.resume()
+  assert.equal(f.counts.length, n + 1)
+  assert.deepEqual(tally(), [2, 1, 1])
+  assert.deepEqual(
+    f.read().letters.map((l) => !!l.expired),
+    [true, true, false, false, false],
+  )
+  const at = f.read()
+  assert.match((await f.hub.run(old)).error!, /确认已过期/)
+  assert.deepEqual(f.read(), at)
+  t.mock.timers.tick(1)
+  assert.deepEqual(tally(), [1, 0, 1])
+  assert.equal(f.counts.length, n + 2)
+  assert.deepEqual(f.read().letters.slice(3), keep)
+  assert.equal(calls, 0)
+})
+
+for (const success of [true, false]) {
+  test('截止前一毫秒已发出，过期后回执只处理一次 · ' + (success ? '受理' : '无回执'), async (t) => {
+    t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: fixed })
+    const f = fixture(t)
+    const l = await f.open()
+    let release!: () => void
+    let calls = 0
+    const deadline = fixed + 30000
+    l.deliver('inflight', {
+      expiresAt: deadline,
+      reply: async () => {
+        calls++
+        await new Promise<void>((done) => {
+          release = done
+        })
+        if (!success) throw Error('模拟无回执')
+      },
+    })
+    const plan = await f.prepare()
+    t.mock.timers.setTime(deadline - 1)
+    const result = f.hub.run(plan)
+    assert.equal(f.read().letters[0].state, 'sending')
+    t.mock.timers.setTime(deadline)
+    f.hub.resume()
+    assert.equal(f.read().letters[0].state, 'sending')
+    assert.deepEqual([f.badge().pending, f.badge().urgent, f.badge().unknown], [0, 0, 0])
+    t.mock.timers.tick(1)
+    release()
+    assert.equal(!!(await result).error, !success)
+    const row = f.read().letters[0]
+    assert.equal(row.state, success ? 'sent' : 'unknown')
+    assert.equal(row.expired, undefined)
+    assert.ok((await f.hub.run(plan)).error)
+    assert.equal(calls, 1)
+    if (!success) {
+      assert.equal(row.attemptedAt, deadline - 1)
+      assert.equal(row.attempt, '已核对的回复正文')
+      assert.equal(f.badge().unknown, 1)
+      await f.run({ op: 'reviewReply', id: row.id, outcome: 'missing', checked: true })
+      assert.equal(f.read().letters[0].state, 'reviewed')
+      assert.equal(f.badge().unknown, 0)
+    }
+    assert.equal(f.link().stats!.sent, success ? 1 : 0)
+  })
+}

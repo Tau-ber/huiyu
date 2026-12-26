@@ -1014,8 +1014,18 @@ function ReadLetter({
     setReview(undefined)
     void act({ op: 'cancel', id: m.id })
   }
+  // A wake notification can trail the user's first keystroke or confirmation.
+  function stillPending() {
+    if (pending(m, Date.now())) return true
+    setReview(undefined)
+    void act({ op: 'read' })
+    return false
+  }
+  function editDraft(value: string) {
+    if (stillPending()) setDraft(value)
+  }
   async function execute(c: SocialCommand, request?: DraftRequest) {
-    if (busy || command.current || offer) return
+    if (busy || command.current || offer || !stillPending()) return
     const job = Symbol()
     command.current = job
     warn('')
@@ -1130,7 +1140,7 @@ function ReadLetter({
                 target={m.id}
                 input={input}
                 value={draft}
-                write={setDraft}
+                write={editDraft}
                 disabled={busy || !!m.working}
               />
               <ReplyDial
@@ -1191,7 +1201,7 @@ function ReadLetter({
               value={draft}
               placeholder="直接写回复，或先让角色拟稿…"
               disabled={busy || m.working}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => editDraft(e.target.value)}
             />
             <div className="row spread wrap reply-actions">
               <small className={draft.length > socialLimit ? 'error' : ''}>

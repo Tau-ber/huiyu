@@ -24,7 +24,9 @@ export function expired(m: Letter, now: number) {
 }
 export const pending = (m: Letter, now: number) => m.state === 'pending' && !expired(m, now)
 export function soon(m: Letter, now: number) {
-  return pending(m, now) && m.expiresAt !== undefined && m.expiresAt - now <= urgentWindow
+  return (
+    m.platform === 'qq' && pending(m, now) && m.expiresAt !== undefined && m.expiresAt - now <= urgentWindow
+  )
 }
 export function canClear(m: Letter) {
   return m.state === 'sent' || m.state === 'reviewed' || (m.state === 'pending' && !!m.expired)

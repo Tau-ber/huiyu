@@ -1,6 +1,24 @@
 // All data lives in the throwaway profile used by offlineWindow.
 import assert from 'node:assert/strict'
 
+// Only in the disposable Electron host. At deadline - 1 ms read the clocks
+// without a resume, so a frozen clock cannot keep scheduling 1 ms timeouts.
+export async function setMailTime({ page, app }, at, resume = true) {
+  assert.ok(Number.isSafeInteger(at))
+  await page.evaluate((t) => {
+    Date.now = () => t
+  }, at)
+  await app.evaluate(
+    ({ powerMonitor }, [t, wake]) => {
+      Date.now = () => t
+      if (wake) powerMonitor.emit('resume')
+    },
+    [at, resume],
+  )
+  assert.equal(await app.evaluate(() => Date.now()), at)
+  assert.equal(await page.evaluate(() => Date.now()), at)
+}
+
 export function mailFixture(ctx) {
   const { page, app, q, visible, ipc, click, shot } = ctx
   const root = q('dialog.mail-dial[open]')
