@@ -9,7 +9,21 @@ export const reasons = {
   invalid: '格式不符',
 } satisfies Record<FilterReason, string>
 
-function guideLines({ guide }: InputCheck) {
+function mismatchLines({ passed, mismatches }: NonNullable<InputCheck['guide']>) {
+  const details: string[] = []
+  let corrected = 0
+  for (const [i, mask] of mismatches.entries()) {
+    if (!mask) continue
+    const received = checks.filter((_, j) => mask & (1 << j))
+    const name = checks[i]
+    if (passed[i]) corrected++
+    details.push(`提示 ${name}，收到 ${received.join('、')} · ${name} ${passed[i] ? '已纠正' : '待复测'}`)
+  }
+  if (!details.length) return []
+  return [`错位复核 · 已纠正 ${corrected} 项，待复测 ${details.length - corrected} 项`, ...details]
+}
+
+function guideLines({ guide, spots }: InputCheck) {
   if (!guide) return ['逐项核对未开始']
   const remaining = checks.filter((_, i) => !guide.passed[i])
   const lines = [
@@ -17,10 +31,11 @@ function guideLines({ guide }: InputCheck) {
   ]
   if (remaining.length) lines.push('待核对 · ' + remaining.join('、'))
   const { target, warning } = guide
-  if (typeof warning === 'number') lines.push('提示 ' + checks[target] + '，收到 ' + checks[warning])
+  if (typeof warning === 'number' && spots[warning].phase === 'down')
+    lines.push('按住中 · 提示 ' + checks[target] + '，收到 ' + checks[warning])
   if (warning === 'mixed') lines.push('同时操作，请分开复测')
   if (warning === 'retry') lines.push('按压不完整，请重新操作')
-  return lines
+  return [...lines, ...mismatchLines(guide)]
 }
 
 type Source = { physical: boolean; model: string; lost: boolean; platform: string; version: string }

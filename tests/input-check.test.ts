@@ -337,6 +337,75 @@ test('记录区分覆盖与按提示核对，保留零号错位、暂停与未�
   assert.match(paused, /K01 2　K02 2　K03 1/)
 })
 
+const demo = { physical: false, model: '', lost: false, platform: 'Win32', version: '0.27.0' }
+
+test('逐项纠正按原提示判定，暂跳、暂停、自由按对和按住均不能代替复测', () => {
+  const sim = new ExampleInputs()
+  let s = toggleGuide(startCheck())
+  const tap = (i: number) => {
+    s = sim.tap(i).reduce(checkSignal, s)
+  }
+  tap(0)
+  tap(2)
+  const before = s
+  tap(2)
+  s = toggleGuide(s)
+  tap(1)
+  s = postpone(toggleGuide(resumeCheck(s, [])))
+  tap(0)
+  tap(2)
+  const partial = checkRecord(s, demo)
+  assert.match(partial, /错位复核 · 已纠正 1 项，待复测 1 项/)
+  assert.match(partial, /提示 K02，收到 K03 · K02 待复测/)
+  assert.match(partial, /提示 K03，收到 K01 · K03 已纠正/)
+  for (let i = 3; i < 12; i++) tap(i)
+  s = sim.edge(1, true).reduce(checkSignal, s)
+  assert.match(checkRecord(s, demo), /K02 待复测/)
+  s = sim.edge(1, false).reduce(checkSignal, s)
+  assert.match(checkRecord(s, demo), /逐项核对 12\/12\n错位复核 · 已纠正 2 项，待复测 0 项/)
+  assert.match(checkRecord(before, demo), /已纠正 0 项，待复测 1 项\n提示 K02，收到 K03 · K02 待复测/)
+})
+
+test('同轮 132 种错位各重复两次，按原提示合并为 12 行，按固定位置排序', () => {
+  const sim = new ExampleInputs()
+  let s = toggleGuide(startCheck())
+  const expected = checks.map((name, i) => {
+    for (let j = checks.length - 1; j >= 0; j--) {
+      if (j === i) continue
+      for (let repeat = 0; repeat < 2; repeat++) s = sim.tap(j).reduce(checkSignal, s)
+    }
+    s = sim.tap(i).reduce(checkSignal, s)
+    const seen = checks.filter((x) => x !== name).join('、')
+    return `提示 ${name}，收到 ${seen} · ${name} 已纠正`
+  })
+  const text = checkRecord(s, demo)
+  assert.match(text, /错位复核 · 已纠正 12 项，待复测 0 项/)
+  assert.deepEqual(
+    text.split('\n').filter((line) => line.startsWith('提示 ')),
+    expected,
+  )
+  assert.ok(s.spots.every((spot) => spot.count === 23))
+})
+
+test('即时错键提示与完整错位分开，混按、跨模式、隐藏和跳变的松开不留错位', () => {
+  const sim = new ExampleInputs()
+  let s = toggleGuide(startCheck())
+  for (const reason of ['mixed', 'toggle', 'hidden', 'gap']) {
+    s = sim.edge(2, true).reduce(checkSignal, s)
+    assert.match(checkRecord(s, demo), /按住中 · 提示 K01，收到 K03/)
+    assert.doesNotMatch(checkRecord(s, demo), /错位复核/)
+    if (reason === 'mixed') s = sim.tap(11).reduce(checkSignal, s)
+    if (reason === 'toggle') s = toggleGuide(toggleGuide(s))
+    if (reason === 'hidden') s = resumeCheck(s, [3])
+    if (reason === 'gap') s = checkSignal(s, { type: 'ignored', reason: 'held', gap: true })
+    s = sim.edge(2, false).reduce(checkSignal, s)
+    assert.doesNotMatch(checkRecord(s, demo), /错位复核|收到 K03/)
+  }
+  for (let i = 0; i < 12; i++) s = sim.tap(i).reduce(checkSignal, s)
+  assert.equal(checkProgress(s).done, 12)
+  assert.doesNotMatch(checkRecord(s, demo), /错位复核|已纠正|待复测/)
+})
+
 test('记录只带固定来源与聚合计数，断开后可复核，型号与系统信息不透传', () => {
   const s = startCheck([0])
   s.ignored.invalid = s.gaps = s.spots[8].count = 10000

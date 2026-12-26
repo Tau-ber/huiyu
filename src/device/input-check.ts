@@ -21,6 +21,8 @@ type Spot = { count: number; phase: Phase }
 type Guide = {
   active: boolean
   passed: boolean[]
+  // One 12-bit set per prompt, without input order or repeat counts.
+  mismatches: number[]
   target: number
   pressing: boolean
   warning?: number | 'mixed' | 'retry'
@@ -70,6 +72,7 @@ export function toggleGuide(state: InputCheck): InputCheck {
   const guide: Guide = {
     active: !old?.active,
     passed: old?.passed ?? checks.map(() => false),
+    mismatches: old?.mismatches ?? checks.map(() => 0),
     target: old?.target ?? 0,
     pressing: false,
   }
@@ -106,7 +109,19 @@ function checkTarget(state: InputCheck, index: number, edge: 'down' | 'up' | 'tu
   if (other || (releasing && guide.warning === 'mixed'))
     return { ...guide, pressing: false, warning: 'mixed' as const }
   if (edge === 'prior') return { ...guide, pressing: false, warning: 'retry' as const }
-  if (index !== guide.target) return { ...guide, pressing: false, warning: index }
+  if (index !== guide.target) {
+    // Show a held key immediately. Only record a complete attempt on this prompt.
+    if (edge === 'down') return { ...guide, pressing: false, warning: index }
+    if (edge === 'up' && guide.warning !== index)
+      return { ...guide, pressing: false, warning: 'retry' as const }
+    const { mismatches, target } = guide
+    return {
+      ...guide,
+      pressing: false,
+      warning: index,
+      mismatches: mismatches.with(target, mismatches[target] | (1 << index)),
+    }
+  }
   if (edge === 'down') return { ...guide, pressing: true, warning: undefined }
   if (edge === 'up' && !guide.pressing) return { ...guide, pressing: false, warning: 'retry' as const }
   return advance(guide, guide.passed.with(index, true))
