@@ -57,7 +57,7 @@ import { PhraseButton, type DialDraft } from './Phrases'
 import { ReplyDial, type ReplyControls, type ReplyInput } from './ReplyDial'
 import { ReplySuggestion, type DraftRequest, type DraftOffer } from './ReplySuggestion'
 import type { Destination } from '../shared/reminder'
-import { defaults, expired, nextPending, resultList, type Filters } from '../shared/inbox'
+import { defaults, expired, nextPending, pending, resultList, type Filters } from '../shared/inbox'
 import { discardPreview, type DiscardPreview } from '../shared/clear-preview'
 import { DiscardDialog, InboxList, ThreadActions, Deadline, useNow } from './Inbox'
 
@@ -525,7 +525,16 @@ export default function Mailbox({
                 key={active}
                 link={link}
                 act={act}
-                show={jump}
+                show={(m) => {
+                  const latest = newest.current
+                  const row = latest?.letters.find((l) => sameIdentity(l, m))
+                  if (
+                    row &&
+                    pending(row, Date.now()) &&
+                    latest?.links.some((l) => l.platform === row.platform && l.phase === 'demo')
+                  )
+                    jump(row)
+                }}
                 letters={box.letters.filter((m) => m.platform === active)}
                 inspect={() => explore(active, false)}
               />
@@ -583,13 +592,23 @@ function Connect({
   const [ask, confirm] = useState<'forget' | 'disconnect' | 'demoDrop'>()
   type Action = 'connect' | 'demo' | 'restore'
   const [replacement, replace] = useState<{ action: Action; letters: Letter[] }>()
+  // Reconnect notifications may arrive before the original action resolves.
+  // A later visit or connection must retain its own selection.
+  const request = useRef(0)
+  function invalidate() {
+    request.current++
+  }
+  useLayoutEffect(() => invalidate, [])
   useEffect(() => {
+    if (link.phase !== 'error') replace(undefined)
     if (link.phase !== 'connecting') setCode('')
   }, [link.phase])
   const active = ['online', 'demo'].includes(link.phase)
   const saved = link.saved !== 'none'
   const demo = link.phase === 'demo'
   async function start(action: Action, replaceIds?: string[]) {
+    const task = ++request.current
+    const current = () => task === request.current
     if (link.phase === 'error' && letters.length && replaceIds === undefined) {
       replace({ action, letters })
       return
@@ -598,7 +617,9 @@ function Connect({
       action === 'connect'
         ? { op: 'connect', platform: p, id: id.trim(), secret: secret.trim(), remember, replaceIds }
         : { op: action, platform: p, replaceIds },
+      current,
     )
+    if (!current()) return
     replace(undefined)
     if (!r) return
     setSecret('')
@@ -608,12 +629,15 @@ function Connect({
     }
   }
   async function simulate() {
-    const r = await act({ op: 'example', platform: p, text: example, group, actor })
+    const task = ++request.current
+    const current = () => task === request.current
+    const r = await act({ op: 'example', platform: p, text: example, group, actor }, current)
+    if (!current()) return
     const m = r?.inbox.letters.find((l) => l.platform === p && l.demo)
     if (m) show(m)
   }
   return (
-    <div className="social-form stack">
+    <div className="social-form stack" onChangeCapture={demo ? invalidate : undefined}>
       <div className="row bot-title">
         <Mark p={p} />
         <div className="grow">
@@ -623,8 +647,9 @@ function Connect({
           </small>
         </div>
       </div>
-      {replacement && (
+      {replacement && link.phase === 'error' && (
         <Replacement
+          current={letters}
           platform={p}
           letters={replacement.letters}
           action={replacement.action}
@@ -816,7 +841,7 @@ function Connect({
               <small>不会自动发给模型或回复对方。请在左侧选择来信。</small>
             </>
           )}
-          <div className="row bot-termination">
+          <div className="row bot-termination" onClickCapture={invalidate}>
             {demo && (
               <button className="outline" onClick={() => confirm('demoDrop')}>
                 <Plugs />
@@ -830,7 +855,7 @@ function Connect({
         </>
       )}
       {ask === 'demoDrop' && (
-        <Modal title="模拟连接中断" close={() => confirm(undefined)}>
+        <Modal title="模拟连接中断" close={() => confirm(undefined)} stepBackOnEscape>
           <p>仅中断 {botName[p]} 的本地模拟。现有来信会保留供核对，未发草稿会清空，旧消息无法继续回复。</p>
           <div className="row end">
             <button autoFocus onClick={() => confirm(undefined)}>
@@ -1346,7 +1371,7 @@ function LetterCheck({ m, act }: { m: Letter; act: Act }) {
         </>
       )}
       {open && !reviewed && (
-        <Modal title="记录核实结果" close={close}>
+        <Modal title="记录核实结果" close={close} stepBackOnEscape>
           <div className="attempt-detail">
             <strong>
               {botName[m.platform]}

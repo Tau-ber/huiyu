@@ -126,7 +126,9 @@ dialog[aria-label='连接诊断'] {
 .bot-termination button {
   flex: 1;
 }
-.replace-list {
+dialog[open] > .replace-list {
+  flex: 0 1 auto;
+  min-height: 0;
   max-height: 38vh;
   overflow: auto;
   padding: 0 4px;

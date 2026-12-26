@@ -79,12 +79,16 @@ export function Deadline({ m, now }: { m: Letter; now: number }) {
   )
 }
 
+function unavailableReason(m: Letter, now: number) {
+  return m.expiresAt !== undefined && m.expiresAt <= now ? '已过期' : '已失效'
+}
+
 function Status({ m, now, draft }: { m: Letter; now: number; draft?: string }) {
   if (m.state === 'unknown') return <small className="urgent">待核实</small>
   if (m.state === 'sending') return <small>发送中</small>
   if (m.state === 'sent') return <small>{m.demo ? '已模拟' : '已受理'}</small>
   if (m.state === 'reviewed') return <small>已核实</small>
-  if (expired(m, now)) return <small>已过期</small>
+  if (expired(m, now)) return <small>{unavailableReason(m, now)}</small>
   if (soon(m, now)) return <Deadline m={m} now={now} />
   return <small className="bot-online">{m.working ? '拟稿中' : draft?.trim() ? '草稿' : '待回复'}</small>
 }
@@ -275,7 +279,7 @@ export function InboxList({
         <button
           className="clear-done"
           disabled={!eligible.length}
-          title="只清理当前列表中已回复、已核实和已过期的来信"
+          title="只清理当前列表中已回复、已核实、已过期或已失效的来信"
           onClick={() => setConfirm(clearPreview(box, filter, eligible))}
         >
           <Trash />
@@ -395,6 +399,7 @@ function RemovalDialog({ box, readInbox, close, letters, single, matches, commit
   const job = useRef<'reading' | 'writing' | undefined>(undefined)
   const valid = matches(box)
   const action = single ? '删除' : '清理'
+  const now = Date.now()
   const stale = single
     ? '来信、连接、草稿或核实结果已变化。请返回收件箱重新核对。'
     : '来信、连接、核实结果或筛选已变化。请返回收件箱重新核对清单。'
@@ -472,8 +477,8 @@ function RemovalDialog({ box, readInbox, close, letters, single, matches, commit
                   ? '已回复'
                   : m.state === 'unknown'
                     ? '待核实'
-                    : m.expired
-                      ? '已过期'
+                    : expired(m, now)
+                      ? unavailableReason(m, now)
                       : '待回复'}
             </small>
             {(m.peer !== m.author || m.thread) && (

@@ -117,9 +117,16 @@ await offlineWindow(
     await visible(lost)
     const prior = (await inspect()).letters.find((m) => m.platform === 'qq')
     await ipc({ op: 'discard', version: (await inspect()).version, id: prior.id })
-    await click('清空并模拟')
-    await visible(q('.social-error'))
-    assert.match(await q('.social-error').innerText(), /重新确认/)
+    await waitCount(4)
+    if (await lost.getByRole('alert').isVisible()) {
+      assert.match(await lost.getByRole('alert').innerText(), /重新确认/)
+      await click('返回设置')
+    } else {
+      // Earlier packages rely on the hub to reject the changed list.
+      await click('清空并模拟')
+      await visible(q('.social-error'))
+      assert.match(await q('.social-error').innerText(), /重新确认/)
+    }
     assert.equal((await inspect()).letters.length, 4)
     await q('.social-sample button').click()
     await visible(lost)

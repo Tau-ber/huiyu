@@ -3,7 +3,8 @@
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-export function saveTour(slides, subject) {
+export function saveTour(slides, subject, reconnect) {
+  const heading = reconnect ? '四封信 · 断线再连接' : '同名的四封信'
   const folder = mkdtempSync(resolve(import.meta.dirname, '../.tmp/mail-tour-'))
   const trace = slides.map(({ image, ...step }) => step)
   writeFileSync(join(folder, 'steps.json'), JSON.stringify({ subject, steps: trace }, null, 2) + '\n')
@@ -16,7 +17,7 @@ export function saveTour(slides, subject) {
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
-<title>同名的四封信 · 洄语收件演示</title>
+<title>${heading} · 洄语收件演示</title>
 <style>
 *{box-sizing:border-box}
 :root{color-scheme:light;--ink:#153d37;--light:#5a706a;--sea:#076f5e;--line:#cfdfda}
@@ -45,7 +46,7 @@ article{background:#fff;border:1px solid var(--line);border-radius:18px;padding:
 h2{font-size:clamp(22px,1.85vw,28px);margin:9px 0 14px;line-height:1.35;text-wrap:balance}
 #page{font:600 14px ui-monospace,monospace;letter-spacing:.08em;color:var(--sea)}
 #result{border-left:3px solid #5aa38e;font-size:15px;padding:10px 14px;background:#f0f7f4;margin:19px 0}
-dl{display:grid;grid-template-columns:repeat(5,1fr);text-align:center;margin:9px 0 17px}
+dl{display:grid;grid-template-columns:repeat(${reconnect ? 6 : 5},1fr);text-align:center;margin:9px 0 17px}
 dt{color:var(--light);font-size:13px}
 dd{font-size:22px;font-weight:600;font-variant-numeric:tabular-nums}
 nav{border-top:1px solid var(--line);padding-top:19px;margin-top:20px}
@@ -59,7 +60,7 @@ dialog img{width:1180px;max-width:none}
 @media(max-width:600px){header small,footer span:last-child{display:none}select{width:100%;max-width:100%}#track{margin:12px 0}figcaption{font-size:12px}main{padding:14px 0}h2{font-size:22px}section{gap:12px}}
 </style>
 <main>
-<header><div><svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect width="48" height="48" rx="15" fill="currentColor"/><path d="M10 25 Q17 15 24 23 T38 21 M10 32 Q17 22 24 30 T38 28" stroke="white" stroke-width="2.4" stroke-linecap="round"/><circle cx="31" cy="14" r="3" fill="#ffd597"/></svg><div><h1>同名的四封信</h1><small>洄语 · 收件箱离线演示</small></div></div>
+<header><div><svg viewBox="0 0 48 48" fill="none" aria-hidden="true"><rect width="48" height="48" rx="15" fill="currentColor"/><path d="M10 25 Q17 15 24 23 T38 21 M10 32 Q17 22 24 30 T38 28" stroke="white" stroke-width="2.4" stroke-linecap="round"/><circle cx="31" cy="14" r="3" fill="#ffd597"/></svg><div><h1>${heading}</h1><small>洄语 · 收件箱离线演示</small></div></div>
 <select id="jump" aria-label="跳到步骤"></select></header>
 <div id="track" aria-hidden="true"></div>
 <section>
@@ -86,7 +87,7 @@ const frames=JSON.parse(get('frames').textContent)
 const zoom=document.querySelector('dialog')
 let current=0
 const num=n=>String(n).padStart(2,'0')
-const counts=['总数','待回复','待核实','已核实','已回复'].map(label=>{
+const counts=['总数','待回复','待核实','已核实','已回复','已失效'].slice(0,frames[0].counts.length).map(label=>{
   const item=document.createElement('div'),term=document.createElement('dt'),value=document.createElement('dd')
   term.textContent=label
   item.append(term,value)

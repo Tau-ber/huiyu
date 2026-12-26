@@ -1,9 +1,10 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { WarningCircle, CheckCircle, ArrowRight, Plugs, Pulse, LockSimple } from '@phosphor-icons/react'
 import {
   botName,
   inboxLimit,
   reviewOutcomes,
+  replacementId,
   type Inbox,
   type Platform,
   type Letter,
@@ -132,27 +133,42 @@ export function Health({
 export function Replacement({
   platform,
   letters,
+  current,
   action,
   cancel,
   proceed,
 }: {
   platform: Platform
   letters: Letter[]
+  current: Letter[]
   action: 'connect' | 'restore' | 'demo'
   cancel: () => void
   proceed: () => Promise<void>
 }) {
   const [busy, setBusy] = useState(false)
-  const unknown = letters.filter((l) => l.state === 'unknown').length
+  const submitting = useRef(false)
+  const unknown = letters.filter((l) => l.state === 'unknown')
+  const keys = new Set(current.map(replacementId))
+  const stale = letters.length !== current.length || letters.some((l) => !keys.has(replacementId(l)))
+  const back = () => {
+    if (!submitting.current) cancel()
+  }
+  async function submit() {
+    if (stale || submitting.current) return
+    submitting.current = true
+    setBusy(true)
+    await proceed()
+  }
   return (
-    <Modal title="重新连接前核对" close={cancel}>
+    <Modal title="重新连接前核对" close={back} stepBackOnEscape>
       <p>
         开始{action === 'demo' ? '本地模拟' : '连接'}会清空 {botName[platform]} 的 {letters.length}{' '}
         条本机来信和回复。即使连接失败也无法恢复。其他平台不受影响。
       </p>
-      {!!unknown && (
+      {!!unknown.length && (
         <div className="review-unknown">
-          <WarningCircle /> 有 {unknown} 条回复待核实，请先到原平台查看。客户端不会补发。
+          <WarningCircle /> 有 {unknown.length} 条回复待核实，
+          {unknown.every((m) => m.demo) ? '请先核对模拟内容。' : '请先到原平台查看。'}客户端不会补发。
         </div>
       )}
       <div className="replace-list">
@@ -181,19 +197,16 @@ export function Replacement({
         ))}
       </div>
       <div className="row end">
-        <button autoFocus disabled={busy} onClick={cancel}>
-          取消
+        <button autoFocus disabled={busy} onClick={back}>
+          {stale && !busy ? '返回设置' : '取消'}
         </button>
-        <button
-          disabled={busy}
-          className="outline danger"
-          onClick={async () => {
-            setBusy(true)
-            await proceed()
-          }}
-        >
-          {action === 'demo' ? '清空并模拟' : '清空并连接'}
-        </button>
+        {stale && !busy ? (
+          <small role="alert">来信或核实结果已变化，请返回设置重新确认。</small>
+        ) : (
+          <button disabled={busy} className="outline danger" onClick={submit}>
+            {busy ? '正在提交…' : action === 'demo' ? '清空并模拟' : '清空并连接'}
+          </button>
+        )}
       </div>
     </Modal>
   )

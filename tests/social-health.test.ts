@@ -5,12 +5,13 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { setImmediate as tick } from 'node:timers/promises'
 import { SocialHub } from '../src/main/social/hub'
-import type { BotHooks, Connector, Incoming } from '../src/main/social/types'
+import { ReplyExpired, type BotHooks, type Connector, type Incoming } from '../src/main/social/types'
 import { Store } from '../src/main/store'
 import { Vault } from '../src/main/vault'
 import {
   inboxLimit,
   socialCount,
+  replacementId,
   urgentWindow,
   type Platform,
   type SocialCommand,
@@ -215,6 +216,79 @@ test('重连前必须逐项核对，拒绝过时、重复、他平台和缺失�
   assert.equal(f.link().stats!.received, 0)
   assert.deepEqual(f.read().letters, [other])
 })
+// The UI's "no receipt" switch skips the connector. Exercise the actual
+// outstanding promise here with a local transport that can outlive its link.
+for (const result of ['成功', '失败', '过期']) {
+  test('同账号核实再重连，同文新信不继承旧尝试，迟到回执不生效 · ' + result, async (t) => {
+    const f = fixture(t)
+    await f.run({ op: 'demo', platform: 'weixin' })
+    const other = f.read().letters[0]
+    const old = await f.open()
+    let release!: () => void
+    let calls = 0
+    old.deliver('prior', {
+      reply: async () => {
+        calls++
+        await new Promise<void>((done) => {
+          release = done
+        })
+        if (result === '失败') throw Error('旧连接返回失败')
+        if (result === '过期') throw new ReplyExpired()
+      },
+    })
+    const plan = await f.prepare()
+    const inflight = f.hub.run(plan)
+    assert.equal(f.read().letters[0].state, 'sending')
+    old.fail()
+    await tick()
+    const lost = f.read().letters[0]
+    assert.equal(lost.state, 'unknown')
+    assert.equal(lost.attempt, '已核对的回复正文')
+    const prior = { ...connect, replaceIds: [replacementId(lost)] }
+    await f.run({ op: 'reviewReply', id: lost.id, checked: true, outcome: 'missing' })
+    const verified = f.read()
+    const notices = f.counts.length
+    const rejected = await f.hub.run(prior)
+    assert.match(rejected.error!, /重新确认/)
+    assert.deepEqual(rejected.inbox, verified)
+    assert.equal(f.counts.length, notices)
+    assert.equal(f.links.length, 1)
+    await f.run({ ...connect, replaceIds: [replacementId(verified.letters[0])] })
+    const fresh = f.links[1]
+    fresh.ready()
+    fresh.deliver('prior')
+    assert.equal(f.link().stats!.replayed, 1)
+    assert.deepEqual(f.read().letters, [other])
+    fresh.deliver('next', {
+      reply: async () => {
+        calls++
+      },
+    })
+    const before = f.read()
+    const current = before.letters[0]
+    assert.notEqual(current.id, lost.id)
+    assert.equal(current.text, lost.text)
+    assert.equal(current.state, 'pending')
+    assert.equal(current.attempt, undefined)
+    assert.equal(current.outcome, undefined)
+    assert.equal(f.link().stats!.sent, 0)
+    const n = f.counts.length
+    const nextPlan = await f.prepare()
+    release()
+    assert.ok((await inflight).error)
+    old.deliver('obsolete')
+    assert.ok((await f.hub.run(plan)).error)
+    assert.deepEqual(f.read(), before)
+    assert.equal(f.counts.length, n)
+    assert.equal(calls, 1)
+    await f.run(nextPlan)
+    assert.ok((await f.hub.run(nextPlan)).error)
+    assert.equal(calls, 2)
+    assert.equal(f.link().stats!.sent, 1)
+    assert.deepEqual(f.read().letters[1], other)
+  })
+}
+
 test('回执到达前断线，提醒待核实，迟到的旧账号事件与回执均不污染新连接', async (t) => {
   const f = fixture(t)
   const old = await f.open()

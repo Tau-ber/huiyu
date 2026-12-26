@@ -144,10 +144,19 @@ export async function inboxReadGate({ app, page }) {
       const draft = gate.next === 'draft' || gate.next === 'draftError'
       const cleanup = gate.next === 'clearResult' || gate.next === 'clearRequest'
       const single = gate.next === 'discardRequest' || gate.next === 'discardResult'
-      const target = single ? 'discard' : cleanup ? 'clearDone' : draft ? 'confirm' : 'read'
+      const reconnect = gate.next === 'reconnectRequest' || gate.next === 'reconnectResult'
+      const target = reconnect
+        ? 'demo'
+        : single
+          ? 'discard'
+          : cleanup
+            ? 'clearDone'
+            : draft
+              ? 'confirm'
+              : 'read'
       const gated = c.op === target && gate.next
       if (gated) gate.next = null
-      if (gated === 'clearRequest' || gated === 'discardRequest') {
+      if (gated === 'clearRequest' || gated === 'discardRequest' || gated === 'reconnectRequest') {
         await hold()
         return handler(event, c)
       }
@@ -230,7 +239,7 @@ export function mailControlFit(scope) {
     for (const e of [host, ...host.querySelectorAll('*')]) {
       if (!(e instanceof HTMLElement) || !e.clientWidth || e.matches('option,.clip,input')) continue
       const scrollable = e.matches(
-        '.mail-dial-list,.mail-dial-text,.dial-results,.dial-detail,.suggestion-text,.clear-preview',
+        '.mail-dial-list,.mail-dial-text,.dial-results,.dial-detail,.suggestion-text,.clear-preview,.replace-list',
       )
       if (e.scrollWidth > e.clientWidth + 2 || (!scrollable && e.scrollHeight > e.clientHeight + 2))
         problems.push([
