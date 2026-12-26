@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useLayoutEffect, useState } from 'react'
 import { Keyboard, ArrowElbowDownLeft } from '@phosphor-icons/react'
 import { deviceLabel, type Device, type DeviceState, type Action, type Control } from '../device'
 import { labels } from '../shared/layouts'
@@ -13,18 +13,24 @@ export function DevicePanel({
   device,
   hw,
   preview,
+  cancelPreview,
 }: {
   device: Device
   hw: DeviceState
   preview?: string
+  cancelPreview: () => void
 }) {
   const { s, run } = useApp()
-  const layouts = useKeyLayouts()
+  const layouts = useKeyLayouts(cancelPreview)
   const [pulse, setPulse] = useState<Control>()
   const [angle, setAngle] = useState(0)
   const [binding, setBinding] = useState(false)
   const [problem, setProblem] = useState('')
-  useEffect(() => {
+  useLayoutEffect(() => {
+    if (layouts.open) {
+      setPulse(undefined)
+      return
+    }
     let timer = 0
     const remove = device.observe((key) => {
       setPulse(key)
@@ -36,7 +42,7 @@ export function DevicePanel({
       remove()
       window.clearTimeout(timer)
     }
-  }, [device])
+  }, [device, layouts.open])
 
   const p = s.people.find((a) => a.id === s.person)!
   const m = s.services.find((a) => a.id === s.service)!
@@ -66,7 +72,13 @@ export function DevicePanel({
         <strong>
           <Keyboard /> 实体键盘 · {deviceLabel(hw, false)}
         </strong>
-        <InputCheckButton device={device} hw={hw} mapping={s.mapping} dial={s.dial} />
+        <InputCheckButton
+          device={device}
+          hw={hw}
+          mapping={s.mapping}
+          dial={s.dial}
+          onOpen={cancelPreview}
+        />
         {hw.status === 'offline' ? (
           <button className="outline" onClick={() => device.connect()}>
             连接 SU7

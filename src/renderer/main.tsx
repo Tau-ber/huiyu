@@ -106,7 +106,13 @@ function App({ s, apply, warning }: { warning?: string; s: State; apply: (s: Sta
   const [review, setReview] = useState<{ command: Send; data: Review; fromDraft?: boolean }>()
   const [confirming, setConfirm] = useState<{ message: string; action: () => void }>()
   const [hw, setHardware] = useState<DeviceState>({ status: 'offline', enabled: false, error: '' })
-  const [preview, setPreview] = useState<string>()
+  const [preview, showPreview] = useState<string>()
+  // A turn and the confirming press can arrive before React paints the next option.
+  const pendingChoice = useRef<string | undefined>(undefined)
+  function setPreview(id: string | undefined) {
+    pendingChoice.current = id
+    showPreview(id)
+  }
   const [picker, setPicker] = useState<PickerSession>()
   const pickerInput = useRef<PickerInput>(null)
   const mail = useRef<MailControl>(null)
@@ -159,13 +165,12 @@ function App({ s, apply, warning }: { warning?: string; s: State; apply: (s: Sta
       focusRoom.current = null
     }
   }, [picker, s.room, s.person])
-  useEffect(() => {
-    if (!hw.enabled && !s.virtual) {
-      setPreview(undefined)
-      setPicker(undefined)
-    }
+  useLayoutEffect(() => {
+    // A new input source must not confirm the previous source's selection.
+    setPreview(undefined)
+    if (!hw.enabled && !s.virtual) setPicker(undefined)
   }, [hw.enabled, s.virtual])
-  useEffect(() => {
+  useLayoutEffect(() => {
     setPreview(undefined)
     locate((old) => (old?.room === s.room ? old : undefined))
   }, [s.room, s.dial, s.mapping.join(',')])
@@ -281,6 +286,8 @@ function App({ s, apply, warning }: { warning?: string; s: State; apply: (s: Sta
     }
     if (a === 'continue') void send('继续')
     if (a === 'stop') void run({ op: 'stop' })
+    // Discard the old choice before a room change goes through IPC.
+    if (a === 'new' || a === 'mode') setPreview(undefined)
     if (a === 'new') {
       if (panel !== 'device') open()
       void run({ op: 'new' })
@@ -291,12 +298,14 @@ function App({ s, apply, warning }: { warning?: string; s: State; apply: (s: Sta
       void run({ op: 'mode', mode: s.mode === '陪伴' ? '编程' : '陪伴' })
     }
     if (a === 'prev' || a === 'next') {
-      setPreview((old) => {
-        const i = options.findIndex((a) => a.id === (old || s[s.dial]))
-        return options[(i + (a === 'prev' ? -1 : 1) + options.length) % options.length].id
-      })
+      const current = pendingChoice.current ?? s[s.dial]
+      const i = options.findIndex((item) => item.id === current)
+      setPreview(options[(i + (a === 'prev' ? -1 : 1) + options.length) % options.length].id)
     }
-    if (a === 'confirm' && candidate) select(s.dial, candidate.id)
+    if (a === 'confirm') {
+      const id = pendingChoice.current
+      if (id && options.some((item) => item.id === id)) select(s.dial, id)
+    }
   }
   actionRef.current = (a) => {
     if (composing.current && a !== 'stop') return
@@ -534,7 +543,12 @@ function App({ s, apply, warning }: { warning?: string; s: State; apply: (s: Sta
                 )}
                 {panel === 'device' && (
                   <Suspense fallback={<small>正在读取设备设置…</small>}>
-                    <DevicePanel device={device} hw={hw} preview={caption} />
+                    <DevicePanel
+                      device={device}
+                      hw={hw}
+                      preview={caption}
+                      cancelPreview={() => setPreview(undefined)}
+                    />
                   </Suspense>
                 )}
               </div>

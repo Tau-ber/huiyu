@@ -498,6 +498,8 @@ npm run verify:upgrade -- --from-v23 --packaged
 
 按照[输入检查指南](INPUT-CHECK.md)操作。先执行 `npm ci` 和 `npm run runtime`。以下测试使用[后台窗口](BACKGROUND.md)和独立资料，无需键盘、模型密钥、社交账号或硬件工程。
 
+当前主线的输入检查测试包含[自定义映射与试按联调](../scripts/verify-input-routing.mjs)。构建后可用 `node scripts/verify-input-routing.mjs` 单独复跑。验证同版应用时加 `--packaged`，使用同一份源码在独立目录构建，避免覆盖已有归档。仅凭客户端版本号无法区分不同提交。
+
 ```sh
 npm run check
 npx --no-install tsx --test tests/device.test.ts tests/input-check.test.ts

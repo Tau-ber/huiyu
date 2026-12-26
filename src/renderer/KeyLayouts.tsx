@@ -52,7 +52,7 @@ type View =
   | { action: 'switch'; source: LayoutSource }
 type Panel = { book: LayoutBook; view: View }
 
-export function useKeyLayouts() {
+export function useKeyLayouts(onOpen: () => void) {
   const { s, run, toast } = useApp()
   const [book, setBook] = useState<LayoutBook>()
   const [failed, setFailed] = useState(false)
@@ -84,8 +84,9 @@ export function useKeyLayouts() {
   const match = matching.length === 1 && !ready?.pinned.includes(matching[0].id) ? matching[0] : undefined
   const count = ready ? savedNames(ready).length : 0
   function show(view: View) {
-    if (ready) setPanel({ book: ready, view })
-    else toast('正在读取方案，请稍后重试。')
+    if (!ready) return toast('正在读取方案，请稍后重试。')
+    onOpen()
+    setPanel({ book: ready, view })
   }
   function preview(source: LayoutSource, trigger?: HTMLButtonElement) {
     if (!ready) return
@@ -95,6 +96,7 @@ export function useKeyLayouts() {
     show({ action: 'switch', source })
   }
   return {
+    open: !!panel,
     restoreDefault: () => preview({ type: 'preset', name: presets[0].name }),
     ready: !!ready,
     controls: (

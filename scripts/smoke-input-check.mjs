@@ -525,3 +525,5 @@ await offlineWindow('input-prompt', async (ctx) => {
     '通过 · 合成实体逐项核对，最小窗口下逐个注入 132 种错误位置和 12 种匹配位置，全部按期望留在原项或推进。原始次数独立且没有聊天动作',
   )
 })
+
+await import('./verify-input-routing.mjs')

@@ -35,9 +35,11 @@ export function InputCheckButton({
   hw,
   mapping,
   dial,
+  onOpen,
 }: Layout & {
   device: Device
   hw: DeviceState
+  onOpen: () => void
 }) {
   const [source, setSource] = useState<Source>()
   const trigger = useRef<HTMLButtonElement>(null)
@@ -52,9 +54,10 @@ export function InputCheckButton({
         aria-expanded={!!source}
         disabled={hw.status === 'connecting'}
         title={physical ? '检查九键和旋钮，暂时停用本机映射' : '未连接实体键盘，使用模拟演示'}
-        onClick={() =>
+        onClick={() => {
+          onOpen()
           setSource({ physical, enabled: hw.enabled, layout: { mapping: [...mapping], dial } })
-        }
+        }}
       >
         输入检查
       </button>
