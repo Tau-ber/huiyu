@@ -425,9 +425,12 @@ node scripts/verify-suggestion-http.mjs
 | 检查 | 如何判断 |
 | --- | --- |
 | [编辑与撤销](../scripts/smoke-reply-suggestion.mjs) | 输入框已有文字时先对照，保留或撤销后恢复原选区。长按或连按不会发送。桌面聊天和其他平台草稿不变 |
+| [切信与草稿归属](../scripts/verify-mail-drafts.mjs) | 同名 QQ 群聊与微信私聊往返，反向和正向同批按键均只开一个窗口，核对对象、原文和草稿后取消。暂缓已生成的本地拟稿回包，切信、返回并改写，确认旧结果和错误不影响新稿，同时本次失败仍可见 |
 | [尺寸与长文](../scripts/verify-suggestion-live.mjs) | 16 种窗口尺寸下检查超限、满额与撤销栏。长英文和长中文都能滚动到选区，显示完整结果。重复设备报告不会多走一格 |
 | [延迟与失效](../scripts/verify-suggestion-races.mjs) | 在完成核对前暂停本次读取，分别取消、隐藏窗口、更换对象、插入新信、移除或模拟过期。G-ER.1 与 Rev D 均用合成输入 |
 | [模型与机器人](../scripts/verify-suggestion-http.mjs) | 本机 `127.0.0.1` 临时端口接受模型请求。保持桌面回复正在生成，另行拟稿、停止、再拟稿，检查两边请求和草稿各自独立。Telegram 的响应在测试进程内模拟。只有单独确认回复后才记录一次投递 |
+
+上面的编辑与撤销脚本会自动运行切信测试。构建后也能单独执行 `node scripts/verify-mail-drafts.mjs`。再运行 `node scripts/verify-reply-races.mjs` 和 `node scripts/verify-suggestion-races.mjs`，检查模拟同编号换群时旧稿不可见、不能核对回复，恢复原信后可继续编辑。这三项都支持 `--packaged`。
 
 `npm run verify:readme` 从全新资料复现首页的角色记忆、选信、选短语、对照拟稿与撤销。使用说明见[对照拟稿](REPLY-SUGGESTION.md)。
 

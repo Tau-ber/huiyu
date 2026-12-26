@@ -117,7 +117,7 @@ export const mailSizes = [
   [1440, 900],
 ]
 
-// Pause only an already-read test response. Keep the real sender checks
+// Pause an already-read snapshot or a completed local draft. Keep the real sender checks
 // and handler in place in the temporary test host.
 export async function inboxReadGate({ app, page }) {
   await app.evaluate(({ ipcMain }) => {
@@ -135,10 +135,12 @@ export async function inboxReadGate({ app, page }) {
     })
     ipcMain._invokeHandlers.set(channel, async (event, c) => {
       gate.ops.push(c.op)
-      const gated = c.op === 'read' && gate.next
+      const draft = gate.next === 'draft' || gate.next === 'draftError'
+      const gated = c.op === (draft ? 'confirm' : 'read') && gate.next
       if (gated) gate.next = null
       const response = await handler(event, c)
       if (!gated) return response
+      if (draft && typeof response.draft !== 'string') throw Error('预期本地拟稿结果')
       if (gated === 'error') return { ...response, error: '本机测试读取失败' }
       if (gated === 'replace') {
         response.inbox.letters[0].peer = '另一个群'
@@ -148,6 +150,7 @@ export async function inboxReadGate({ app, page }) {
         gate.release = done
       })
       gate.finished++
+      if (gated === 'draftError') return { inbox: response.inbox, error: '上一封拟稿失败' }
       return response
     })
   })
@@ -161,6 +164,13 @@ export async function inboxReadGate({ app, page }) {
     assert.ok(armed)
   }
   const ops = () => app.evaluate(() => [...globalThis.mailTest.ops])
+  const held = async () => {
+    const end = Date.now() + 5000
+    while (!(await app.evaluate(() => !!globalThis.mailTest.release))) {
+      assert.ok(Date.now() < end, '未等到延迟回包')
+      await new Promise((done) => setTimeout(done, 20))
+    }
+  }
   const release = async () => {
     const ok = await app.evaluate(() => {
       const g = globalThis.mailTest
@@ -182,7 +192,7 @@ export async function inboxReadGate({ app, page }) {
       g.restore()
       return g.finished
     })
-  return { gate, ops, release, restore }
+  return { gate, ops, held, release, restore }
 }
 
 export function mailControlFit(scope) {

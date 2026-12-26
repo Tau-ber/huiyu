@@ -12,7 +12,7 @@ export const allMail: MailFilter = { platform: 'all', tag: 'all', query: '' }
 
 // Deliberately exclude attempted replies, draft bodies, connection data and
 // history. A dial selection can only describe a letter already in the inbox.
-type MailIdentity = Pick<
+export type MailIdentity = Pick<
   Letter,
   'id' | 'platform' | 'demo' | 'author' | 'peer' | 'thread' | 'group' | 'text' | 'at' | 'expiresAt'
 >
@@ -74,7 +74,7 @@ export function mailChoices(items: MailItem[], filter: MailFilter) {
 
 // Stable under reordering, new mail, newly urgent status and edits to drafts.
 // A removed, replaced, expired or reclassified letter requires a new choice.
-function sameIdentity(a: MailIdentity, b: MailIdentity) {
+export function sameIdentity(a: MailIdentity, b: MailIdentity) {
   return (
     a.id === b.id &&
     a.platform === b.platform &&
@@ -87,6 +87,19 @@ function sameIdentity(a: MailIdentity, b: MailIdentity) {
     a.text === b.text &&
     a.expiresAt === b.expiresAt
   )
+}
+
+// The shelf lives in the current window only. List markers and the editor must
+// agree on the owner even if an inbox refresh reuses an id for another letter.
+export type ReplyDrafts = Record<string, { owner: MailIdentity; value: string }>
+
+export function visibleDrafts(letters: Letter[], saved: ReplyDrafts, now: number) {
+  const drafts: Record<string, string> = {}
+  for (const m of letters) {
+    const entry = saved[m.id]
+    if (entry?.value && pending(m, now) && sameIdentity(entry.owner, m)) drafts[m.id] = entry.value
+  }
+  return drafts
 }
 
 export function sameMail(a: MailItem, b: MailItem) {

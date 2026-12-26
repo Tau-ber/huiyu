@@ -210,3 +210,5 @@ await offlineWindow('reply-suggestion', async (ctx) => {
     '通过 · 小窗虚拟旋钮、合成转动连按、组字与新信插队；仅改当前草稿，核对取消无外发，设备只写握手',
   )
 })
+
+await import('./verify-mail-drafts.mjs')

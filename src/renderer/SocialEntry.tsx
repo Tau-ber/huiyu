@@ -13,6 +13,7 @@ import type { Action, Device } from '../device'
 import { createPortal } from 'react-dom'
 import { BellSimple, BellSimpleSlash, ChatsCircle, X } from '@phosphor-icons/react'
 import type { Platform, SocialCount } from '../shared/social'
+import type { ReplyDrafts } from '../shared/mail-dial'
 import {
   due,
   nextDelay,
@@ -38,7 +39,7 @@ export function SocialEntry({
   device: Device
   control: Ref<MailControl>
 }) {
-  const [drafts, write] = useState<Record<string, string>>({})
+  const [drafts, write] = useState<ReplyDrafts>({})
   const [open, show] = useState<{ kind: Destination; platform?: Platform; dial?: boolean }>()
   const handle = useRef<(action: Action) => void>(null)
   const starting = useRef(false)

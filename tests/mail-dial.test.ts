@@ -6,6 +6,7 @@ import {
   mailChoices,
   sameMail,
   sameReply,
+  visibleDrafts,
   replyRecipient,
   stepMail,
   type MailItem,
@@ -44,7 +45,27 @@ test('旋钮选回复核对原信的每一个身份字段，同名对象和相�
     { expiresAt: urgent },
   ] satisfies Partial<Letter>[]) {
     assert.equal(sameReply(original, { ...original, ...changed }, now), false)
+    assert.deepEqual(
+      visibleDrafts([{ ...original, ...changed }], { q: { owner: original, value: '手写' } }, now),
+      {},
+    )
   }
+})
+
+test('草稿随原信恢复，拟稿中仍可见，换群、过期和已处理时不显示或标记', () => {
+  const owner = letter('q', { group: true, expiresAt: urgent })
+  const saved = { q: { owner, value: '仅给原群' } }
+  const visible = (m: Letter, time = now) => visibleDrafts([m], saved, time)
+  const other = { ...owner, peer: '另一群' }
+  assert.deepEqual(visible(other), {})
+  assert.equal(mailItems([other], visible(other), now)[0].draft, false)
+  assert.deepEqual(visible({ ...owner, working: true }), { q: saved.q.value })
+  assert.deepEqual(visible({ ...owner, expired: true }), {})
+  assert.deepEqual(visible(owner, urgent), {})
+  for (const state of ['sending', 'sent', 'unknown', 'reviewed'] as const)
+    assert.deepEqual(visible({ ...owner, state }), {})
+  assert.deepEqual(visible({ ...owner }), { q: '仅给原群' })
+  assert.equal(mailItems([owner], visible(owner), now)[0].draft, true)
 })
 
 test('回复到期、拟稿、发送及需核实时都不接受旋钮插入，休眠后按当前时间重算', () => {

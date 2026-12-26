@@ -4,10 +4,14 @@ import type { Action, Device } from '../device'
 import {
   mailItems,
   mailChoices,
+  sameIdentity,
   sameMail,
   sameReply,
+  visibleDrafts,
   replyRecipient,
+  type ReplyDrafts,
   type MailFilter,
+  type MailIdentity,
   type MailItem,
 } from '../shared/mail-dial'
 import { draftPreview } from '../shared/reply-suggestion'
@@ -64,7 +68,7 @@ const notes = {
   telegram:
     '使用 @BotFather 创建的专用机器人，仅收私聊文字。连接后会消费机器人的更新，请勿与其他应用或 Webhook 共用。',
 }
-type Act = (command: SocialCommand) => Promise<SocialResult | undefined>
+type Act = (command: SocialCommand, current?: () => boolean) => Promise<SocialResult | undefined>
 
 export default function Mailbox({
   device,
@@ -74,7 +78,7 @@ export default function Mailbox({
   initialPlatform,
   close,
   version,
-  drafts,
+  drafts: saved,
   write,
 }: {
   device: Device
@@ -84,8 +88,8 @@ export default function Mailbox({
   initialPlatform?: Platform
   close: () => void
   version: number
-  drafts: Record<string, string>
-  write: React.Dispatch<React.SetStateAction<Record<string, string>>>
+  drafts: ReplyDrafts
+  write: React.Dispatch<React.SetStateAction<ReplyDrafts>>
 }) {
   const [box, setBox] = useState<Inbox>()
   const newest = useRef<Inbox>(undefined)
@@ -94,6 +98,14 @@ export default function Mailbox({
     notified.current = version
   }, [version])
   const [dial, setDial] = useState<'direct' | 'nested' | undefined>(direct ? 'direct' : undefined)
+  const opening = useRef(false)
+  function openDial() {
+    opening.current = true
+    setDial('nested')
+  }
+  useLayoutEffect(() => {
+    opening.current = false
+  }, [dial])
   const dialInput = useRef<(action: Action) => void>(null)
   const replyInput = useRef<ReplyInput>(null)
   const [retry, refresh] = useState(0)
@@ -102,6 +114,7 @@ export default function Mailbox({
   const [error, fail] = useState('')
   const [active, select] = useState<Platform>('qq')
   const [opened, focus] = useState<string>()
+  const [owners, remember] = useState(() => new Map<string, MailIdentity>())
   const [filter, change] = useState<Filters>({
     ...defaults,
     platform: initialPlatform ?? 'all',
@@ -113,6 +126,7 @@ export default function Mailbox({
   })
   const [health, diagnose] = useState<Platform>()
   const now = useNow(box?.letters)
+  const drafts = useMemo(() => visibleDrafts(box?.letters ?? [], saved, now), [box, saved, now])
   useEffect(() => {
     if (!box) return
     const keep = new Set(box.letters.filter((l) => l.state === 'pending' && !l.expired).map((l) => l.id))
@@ -126,6 +140,9 @@ export default function Mailbox({
   const apply = (b: Inbox) => {
     if (newest.current && newest.current.version > b.version) return
     newest.current = b
+    // Re-selecting a changed row must not make it the owner of the old editor.
+    // Forget removed rows and retain at most the current inbox's identities.
+    remember((old) => new Map(b.letters.map((m) => [m.id, old.get(m.id) ?? saved[m.id]?.owner ?? m])))
     setBox(b)
     if (first.current) {
       first.current = false
@@ -142,7 +159,8 @@ export default function Mailbox({
         diagnose(p)
         return
       }
-      const candidates = resultList(b.letters, filter, drafts, Date.now())
+      const time = Date.now()
+      const candidates = resultList(b.letters, filter, visibleDrafts(b.letters, saved, time), time)
       const start =
         destination === 'unknown'
           ? candidates[0]
@@ -171,21 +189,29 @@ export default function Mailbox({
       alive = false
     }
   }, [version, retry])
-  const act: Act = async (command) => {
+  const message = box?.letters.find((m) => m.id === opened)
+  const owner = message && owners.get(message.id)
+  const changed = message && owner && !sameIdentity(owner, message)
+  const visit = useRef(0)
+  useLayoutEffect(() => {
+    visit.current++
+  }, [opened, changed])
+  const act: Act = async (command, current) => {
+    const start = visit.current
+    const relevant = () => visit.current === start && (!current || current())
     fail('')
     try {
       const reply = await window.companion.social(command)
       apply(reply.inbox)
       if (reply.error) {
-        fail(reply.error)
+        if (relevant()) fail(reply.error)
         return
       }
       return reply
     } catch {
-      fail('请检查连接后重试。')
+      if (relevant()) fail('请检查连接后重试。')
     }
   }
-  const message = box?.letters.find((m) => m.id === opened)
   const link = box?.links.find((l) => l.platform === active)
   const clean = () => {
     fail('')
@@ -205,7 +231,7 @@ export default function Mailbox({
     view(m)
   }
   const clear = async (ids: string[], pendingVersion?: number) => {
-    if (pendingVersion !== undefined && ids.some((id) => !!drafts[id])) {
+    if (pendingVersion !== undefined && ids.some((id) => !!saved[id]?.value)) {
       fail('有来信已写入草稿，请重新选择。')
       return false
     }
@@ -247,7 +273,7 @@ export default function Mailbox({
   )
   const enabled = !!box && !message?.working && message?.state !== 'sending'
   useImperativeHandle(control, () => (action: Action) => {
-    if (document.hidden || composing.current) return
+    if (document.hidden || composing.current || opening.current) return
     const dialogs = document.querySelectorAll('dialog[open]')
     if (dial) {
       if (dialogs.length === (dial === 'nested' ? 2 : 1)) dialInput.current?.(action)
@@ -260,7 +286,7 @@ export default function Mailbox({
       dialogs.length === 1 &&
       dialogs[0].getAttribute('aria-label') === '社交消息'
     )
-      setDial('nested')
+      openDial()
   })
   async function readInbox() {
     // Confirmation is a read, never a draft, acknowledgement or send.
@@ -273,7 +299,9 @@ export default function Mailbox({
   }
   async function verify(item: MailItem, scope: MailFilter) {
     const latest = await readInbox()
-    const candidates = mailChoices(mailItems(latest.letters, drafts, Date.now()), scope)
+    const time = Date.now()
+    const current = visibleDrafts(latest.letters, saved, time)
+    const candidates = mailChoices(mailItems(latest.letters, current, time), scope)
     if (!candidates.rows.some((m) => sameMail(item, m))) return
     return latest.letters.find((m) => m.id === item.id)
   }
@@ -317,7 +345,7 @@ export default function Mailbox({
             <button
               className="open-mail-dial"
               disabled={!enabled}
-              onClick={() => setDial('nested')}
+              onClick={openDial}
               title="从全部待回复和待核实来信中选择"
               aria-haspopup="dialog"
             >
@@ -434,7 +462,13 @@ export default function Mailbox({
                 <button onClick={() => change(defaults)}>显示全部</button>
               </div>
             )}
-            {message ? (
+            {message && changed ? (
+              <div className="stack letter-view">
+                <strong className="bot-title">{replyRecipient(message)}</strong>
+                <p role="alert">原信信息已变化。为避免回复给其他人，已暂停编辑。</p>
+                <button onClick={() => void act({ op: 'read' })}>重新核对来信</button>
+              </div>
+            ) : message ? (
               <ReadLetter
                 key={message.id}
                 device={device}
@@ -454,7 +488,9 @@ export default function Mailbox({
                 act={act}
                 leave={clean}
                 draft={drafts[message.id] ?? ''}
-                setDraft={(v) => write((prev) => ({ ...prev, [message.id]: v }))}
+                setDraft={(value) =>
+                  write((prev) => ({ ...prev, [message.id]: { owner: message, value } }))
+                }
               />
             ) : (
               <Connect
@@ -929,7 +965,7 @@ function ReadLetter({
     command.current = job
     warn('')
     wait(true)
-    const r = await act(c)
+    const r = await act(c, () => command.current === job)
     if (command.current !== job) return
     command.current = undefined
     wait(false)
