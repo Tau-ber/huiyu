@@ -1,6 +1,16 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { platformReminders, quietDelay, quietLabel, quietUntil } from '../src/shared/reminder'
+import { reminderChanges } from '../src/main/social/updates'
+import {
+  homeReminders,
+  matchesNotice,
+  noticeKey,
+  platformReminders,
+  quietDelay,
+  quietLabel,
+  quietUntil,
+  unmuted,
+} from '../src/shared/reminder'
 import { type Inbox, type Letter, platforms, urgentWindow, socialCount } from '../src/shared/social'
 
 const now = 1800000000000
@@ -104,4 +114,48 @@ test('未连接、已处理、过期和仅有上次连接的忽略计数不会�
   box.links[1].phase = 'off'
   box.discarded = 7
   assert.deepEqual(platformReminders(box, now), [])
+})
+
+test('只核对原提醒范围，拒绝同名同数换信、旧版本与缺少成员序号的计数', () => {
+  for (const state of ['pending', 'unknown'] as const) {
+    const changes = reminderChanges()
+    const times = { ...unmuted, weixin: 'session' as const }
+    const source = { ...sample, state }
+    const before = inbox([source])
+    const count = (box: Inbox) => ({
+      ...socialCount(box, now),
+      changes: changes(box.letters, now, box.version),
+    })
+    const visible = count(before)
+    const key = noticeKey(homeReminders(visible, times).active[0], visible)
+    const target = { key, times, version: before.version }
+    assert.ok(!key.includes(hidden))
+    const muted = { ...inbox([source, { ...sample, id: 'muted', platform: 'weixin' }]), version: 2 }
+    const later = count(muted)
+    assert.equal(matchesNotice(target, later, muted, now), true)
+    assert.equal(matchesNotice(target, visible, muted, now), false)
+    assert.equal(matchesNotice({ ...target, version: 2 }, visible, before, now), false)
+    assert.equal(matchesNotice(target, socialCount(muted, now), muted, now), false)
+    const next = { ...muted, version: 3, letters: [{ ...source, id: 'replacement' }, muted.letters[1]] }
+    const fresh = count(next)
+    assert.deepEqual(fresh.byPlatform, later.byPlatform)
+    assert.equal(matchesNotice(target, fresh, next, now), false)
+    const current = noticeKey(homeReminders(fresh, times).active[0], fresh)
+    assert.equal(matchesNotice({ ...target, key: current }, fresh, next, now), true)
+  }
+})
+
+test('读取后的最后一毫秒跨过 QQ 期限，两次临期总数相同也不能沿用旧点击', () => {
+  const box = inbox([
+    { ...sample, expiresAt: now + 1 },
+    { ...sample, id: 'second', expiresAt: now + 1 + urgentWindow },
+  ])
+  const fresh = { ...socialCount(box, now), changes: reminderChanges()(box.letters, now, box.version) }
+  const item = homeReminders(fresh, unmuted).active[0]
+  assert.equal(item.kind, 'soon')
+  assert.equal(fresh.urgent, 1)
+  assert.equal(socialCount(box, now + 1).urgent, 1)
+  const target = { key: noticeKey(item, fresh), version: fresh.version, times: unmuted }
+  assert.equal(matchesNotice(target, fresh, box, now), true)
+  assert.equal(matchesNotice(target, fresh, box, now + 1), false)
 })

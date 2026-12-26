@@ -13,22 +13,24 @@ import { saveTour } from './mail-demo-report.mjs'
 const options = process.argv.slice(2)
 assert.ok(
   new Set(options).size === options.length &&
-    options.filter((x) => ['--expiry', '--reconnect', '--quiet'].includes(x)).length <= 1 &&
+    options.filter((x) => ['--expiry', '--reconnect', '--quiet', '--relay'].includes(x)).length <= 1 &&
     options.every(
       (arg, i) =>
         arg === '--report' ||
+        arg === '--relay' ||
         arg === '--quiet' ||
         arg === '--expiry' ||
         arg === '--reconnect' ||
         (i === 0 && arg === '--packaged'),
     ),
-  '用法 node scripts/verify-mail-demo.mjs [--packaged] [--report] [--reconnect | --expiry | --quiet]',
+  '用法 node scripts/verify-mail-demo.mjs [--packaged] [--report] [--reconnect | --expiry | --quiet | --relay]',
 )
 const report = options.includes('--report')
 const reconnect = options.includes('--reconnect')
 const expiry = options.includes('--expiry')
 const quiet = options.includes('--quiet')
-const extended = reconnect || expiry || quiet
+const relay = options.includes('--relay')
+const extended = reconnect || expiry || quiet || relay
 const slides = []
 let subject = '开发版'
 await offlineWindow('mail-demo', async (ctx) => {
@@ -74,7 +76,9 @@ await offlineWindow('mail-demo', async (ctx) => {
   })
   const clicks = () => inputs.evaluate((list) => [...list])
   const commands = async () =>
-    (await log.ops()).filter((op) => !['read', 'cancel'].includes(op) && !(quiet && op === 'badge'))
+    (await log.ops()).filter(
+      (op) => !['read', 'cancel'].includes(op) && !((relay || quiet) && op === 'badge'),
+    )
   const status = page.getByLabel('筛选状态', { exact: true })
   const clear = q('.clear-done')
   const row = (box, text) => box.letters.find((item) => item.text === text)
@@ -107,7 +111,10 @@ await offlineWindow('mail-demo', async (ctx) => {
     assert.ok(
       box.letters.every(
         (l) =>
-          l.demo && l.author === '小禾' && !l.working && (!l.expired || (extended && l.platform === 'qq')),
+          l.demo &&
+          l.author === '小禾' &&
+          !l.working &&
+          (!l.expired || (extended && l.platform === (relay ? 'weixin' : 'qq'))),
       ),
     )
     assert.equal(box.discarded, 0)
@@ -159,7 +166,7 @@ await offlineWindow('mail-demo', async (ctx) => {
   }
   console.log(
     '全箱 · 总数 / 待回复 / 待核实 / 已核实 / 已回复' +
-      (expiry || quiet ? ' / 已过期' : reconnect ? ' / 已失效' : ''),
+      (expiry || quiet ? ' / 已过期' : reconnect || relay ? ' / 已失效' : ''),
   )
   assert.deepEqual((await inspect()).letters, [])
   const initial = await m.read()
@@ -329,6 +336,7 @@ await offlineWindow('mail-demo', async (ctx) => {
     waiting,
     back,
   )
+  if (relay) return relayTour()
   if (quiet) return quietTour()
   if (expiry) return expiryTour()
   if (reconnect) return reconnectTour()
@@ -432,7 +440,7 @@ await offlineWindow('mail-demo', async (ctx) => {
     [3, 2, 0, 0, 1],
     back,
   )
-  await finish(remaining, back, ['reviewReply', 'clearDone'])
+  await finish(remaining, back, [...(original ? [] : ['badge']), 'reviewReply', 'clearDone'])
   async function finish(expected, events, actions) {
     await close()
     const final = await m.read()
@@ -456,6 +464,190 @@ await offlineWindow('mail-demo', async (ctx) => {
     await inputs.dispose()
     await log.restore()
     await quietStatus(app)
+  }
+
+  async function relayTour() {
+    const old = row(uncertain, wx)
+    const t = await page.evaluate(() => Date.now())
+    const at = t + 900000
+    const panel = q('dialog[aria-label="提醒与免打扰"]')
+    const lost = q('dialog[aria-label="重新连接前核对"]')
+    const nav = btn('社交消息').locator('small')
+    const bar = q('.mail-notice span')
+    const label = '本地模拟 · 微信 · 1 条来信待回复'
+    const offline = [4, 1, 1, 0, 1, 1]
+    const same = [4, 2, 1, 0, 1, 0]
+    const other = (box) => box.letters.filter((l) => l.platform !== 'weixin')
+    const badge = () => page.evaluate(() => window.companion.socialBadge())
+    let events = back
+    async function record(title, instruction, result, counts = same) {
+      const box = await inspect()
+      assert.deepEqual(other(box), other(uncertain))
+      assert.deepEqual(stats(box), stats(uncertain))
+      const offset = (await page.evaluate(() => Date.now())) - at
+      await slide(title, instruction, result, counts, events, { offset, sidebar: await nav.textContent() })
+    }
+    async function home() {
+      await visible(bar.filter({ hasText: label }))
+      assert.equal(await bar.innerText(), label)
+      assert.equal(await nav.innerText(), '1 待回复')
+    }
+    async function preview() {
+      await q('.social-sample button').click()
+      await visible(btn('清空并模拟'))
+      const rows = lost.locator('.replace-list>div')
+      assert.equal(await rows.count(), 1)
+      assert.ok((await rows.innerText()).includes(wx))
+      assert.doesNotMatch(await lost.innerText(), /日语|图书馆|倒序|辛苦了|Telegram/)
+    }
+    await wakeAndWait(ctx, t)
+    await click('提醒与免打扰')
+    await click('QQ提醒')
+    await click('1 小时')
+    await panel.getByTitle('关闭').click()
+    await close()
+    await home()
+    const initialBadge = await badge()
+    await record(
+      '先看旧连接的提醒',
+      '让 QQ 单独静音一小时。关闭收件箱，对照首页与全箱计数。',
+      '侧栏只计微信的一封待回复。QQ 群稿和待核实私聊都留在收件箱里。',
+    )
+    await click('打开收件箱')
+    await list(1, 1, 0)
+    await controls(wx, 'weixin', edited)
+    await record(
+      '旧提醒打开原稿',
+      '从微信提醒进入收件箱。核对小禾的加班来信。',
+      '旧连接仍有效，回复框里是先前改过的第二版。',
+    )
+    await click('重置筛选')
+    await click('提醒与免打扰')
+    await click('全部平台提醒')
+    await click('15 分钟')
+    await panel.getByTitle('关闭').click()
+    await click('微信 ClawBot')
+    await click('模拟断线')
+    await click('确认模拟断线')
+    await visible(q('.old-mail'))
+    await list(4, 1, 2)
+    assert.equal(await nav.textContent(), '免打扰')
+    await wakeAndWait(ctx, t)
+    const dropped = await inspect()
+    assert.deepEqual(row(dropped, wx), { ...old, working: false, expired: true })
+    await preview()
+    await record(
+      '微信断线后先看清单',
+      '再将全部平台暂停十五分钟。模拟微信断线，点「本地模拟」。',
+      '清单只列出失效的微信旧信，原稿已失效。其他三个记录都不在清单里。',
+      offline,
+    )
+    await lost.getByRole('button', { name: '取消', exact: true }).click()
+    await lost.waitFor({ state: 'hidden' })
+    assert.deepEqual(await inspect(), dropped)
+    assert.equal((await log.ops()).filter((op) => op === 'demo').length, 3)
+    await record(
+      '取消不替换来信',
+      '点「取消」，仍在同一个收件箱里检查连接状态。',
+      '没有重新连接，也没有清掉旧信。QQ 群聊仍能回复。',
+      offline,
+    )
+    await preview()
+    await log.gate('badge')
+    await setMailTime(ctx, at, false)
+    await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await log.held()
+    const delayed = await log.heldBadge()
+    assert.equal(delayed.version, dropped.version)
+    assert.equal(delayed.byPlatform.weixin.errors, 1)
+    await click('清空并模拟')
+    await lost.waitFor({ state: 'hidden' })
+    await controls(wx, 'weixin', '')
+    await list(4, 2, 1)
+    const connected = await inspect()
+    const fresh = row(connected, wx)
+    assert.notEqual(fresh.id, old.id)
+    for (const k of ['text', 'author', 'platform', 'peer', 'group']) assert.equal(fresh[k], old[k])
+    assert.equal(connected.version, dropped.version + 2)
+    const current = await badge()
+    for (const k of ['pending', 'unknown', 'errors', 'urgent', 'byPlatform'])
+      assert.deepEqual(current[k], initialBadge[k])
+    assert.notEqual(current.changes.weixin.pending, initialBadge.changes.weixin.pending)
+    assert.deepEqual(current.changes.qq, initialBadge.changes.qq)
+    await visible(nav.filter({ hasText: '1 待回复' }))
+    await record(
+      '同名同文，换了一封信',
+      '再次核对。到全局恢复时先留住断线时的旧计数，点「清空并模拟」。',
+      '新微信的名字、正文和首页数字都和原来一样。回复框是空的，旧稿没有带过来。',
+    )
+    await close()
+    await home()
+    await log.release()
+    await home()
+    await record(
+      '旧计数最后到达',
+      '关闭收件箱，等微信新提醒显示后再放回旧计数。',
+      '没有回到连接异常。侧栏仍计一封，QQ 仍处于单独静音。',
+    )
+    const releases = (await log.closedLetters()).length
+    await click('打开收件箱')
+    await list(1, 1, 0)
+    await controls(wx, 'weixin', '')
+    await record(
+      '新提醒定位到新微信',
+      '点「打开收件箱」，查看平台、原文和回复框。',
+      '只列出新连接上的微信来信。回复框没有旧稿，桌面输入仍在。',
+    )
+    await m.enter()
+    await m.count(3)
+    await m.choice(wx)
+    await select(right, qq, 'qq')
+    await m.root.getByTitle(push, { exact: true }).click()
+    await m.idle()
+    await controls(qq, 'qq')
+    assert.equal(await card.locator('.attempt-text').innerText(), question)
+    assert.deepEqual((await log.closedLetters()).slice(releases), [fresh.id])
+    events = [...events, right, push]
+    await record(
+      '旋钮定位待核实私聊',
+      '从新微信顺时针转一格并按下。',
+      '回到 QQ 日语私聊，能核对原来的尝试文字。上一封实际打开的是重连后的微信。',
+    )
+    await m.enter()
+    await select(right, group, 'qq')
+    await open(group, 'qq', draftGroup)
+    events = [...events, right, push]
+    await record(
+      '再转一格看群稿',
+      '从日语私聊顺时针一格并按下。',
+      '群聊的门口见草稿仍在，没有串到另一封小禾的来信。',
+    )
+    await m.enter()
+    await select(right, wx, 'weixin')
+    await open(wx, 'weixin', '')
+    events = [...events, right, push]
+    await record(
+      '转回空白回复框',
+      '再顺时针一格按下，转回微信。',
+      '累计七格六次按下。新信没有继承旧稿，QQ 私聊与群聊仍分开。',
+    )
+    await click('提醒与免打扰')
+    await click('QQ提醒')
+    await click('恢复提醒')
+    await panel.getByTitle('关闭').click()
+    await close()
+    await visible(bar.filter({ hasText: '1 条回复待核实' }))
+    assert.equal(await nav.innerText(), '2 待回复')
+    await click('去核实')
+    await controls(qq, 'qq')
+    assert.equal(await card.locator('.attempt-text').innerText(), question)
+    assert.deepEqual(await inspect(), connected)
+    await record(
+      '恢复 QQ 后查看原尝试',
+      '手动恢复 QQ 提醒，回到首页，点「去核实」。',
+      '全箱四封。两封待回复、一条待核实、一条已回复。尝试记录没有被重发。',
+    )
+    await finish(connected, events, ['demoDrop', 'demo'])
   }
 
   async function quietTour() {
@@ -1064,13 +1256,15 @@ await offlineWindow('mail-demo', async (ctx) => {
     await finish(fresh, done, ['demoDrop', 'reviewReply', 'demo'])
   }
 })
-if (report) saveTour(slides, subject, { reconnect, expiry, quiet })
+if (report) saveTour(slides, subject, { reconnect, expiry, quiet, relay })
 console.log(
-  quiet
-    ? '通过 · 静音中收信，双计时与群聊截止同刻，隐藏后重复唤醒、实际打开对象和两份有效草稿一致，无补发'
-    : expiry
-      ? '通过 · 同箱三次到期，旧确认和未采用改写退出，旋钮连按未开邻信，微信、待核实、已回复和桌面输入保留'
-      : reconnect
-        ? '通过 · 断线后取消不清信，核实后重新确认，仅替换两封 QQ。新旧同文不串稿，其他平台及桌面输入完整，旋钮七格按六次，无补发'
-        : '通过 · 单窗口四封同名来信，旋钮转四格按三次。一次无回执、一次人工核实、只清一封，未重发，三封记录与三份草稿完整',
+  relay
+    ? '通过 · 取消与重连逐项核对，微信同名同文同数新信不继承旧稿，迟到计数不回退，旋钮核对原尝试和群稿，无补发'
+    : quiet
+      ? '通过 · 静音中收信，双计时与群聊截止同刻，隐藏后重复唤醒、实际打开对象和两份有效草稿一致，无补发'
+      : expiry
+        ? '通过 · 同箱三次到期，旧确认和未采用改写退出，旋钮连按未开邻信，微信、待核实、已回复和桌面输入保留'
+        : reconnect
+          ? '通过 · 断线后取消不清信，核实后重新确认，仅替换两封 QQ。新旧同文不串稿，其他平台及桌面输入完整，旋钮七格按六次，无补发'
+          : '通过 · 单窗口四封同名来信，旋钮转四格按三次。一次无回执、一次人工核实、只清一封，未重发，三封记录与三份草稿完整',
 )

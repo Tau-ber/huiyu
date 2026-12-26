@@ -1,4 +1,5 @@
 import {
+  useCallback,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -23,6 +24,7 @@ import {
   noticeKey,
   unmuted,
   type Destination,
+  type NoticeTarget,
 } from '../shared/reminder'
 import { QuietContext } from './QuietContext'
 const Mailbox = lazy(() => import('./Social'))
@@ -41,7 +43,12 @@ export function SocialEntry({
   control: Ref<MailControl>
 }) {
   const [drafts, write] = useState<ReplyDrafts>({})
-  const [open, show] = useState<{ kind: Destination; platform?: Platform; dial?: boolean }>()
+  const [open, show] = useState<{
+    kind: Destination
+    platform?: Platform
+    dial?: boolean
+    target?: NoticeTarget
+  }>()
   const handle = useRef<(action: Action) => void>(null)
   const starting = useRef(false)
   useLayoutEffect(() => {
@@ -59,6 +66,11 @@ export function SocialEntry({
     },
   }))
   const [totals, update] = useState<SocialCount>({ pending: 0, demo: 0, online: 0, version: 0 })
+  const updateIfNew = useCallback((n: SocialCount) => {
+    update((prev) =>
+      n.version > prev.version || (!prev.byPlatform && n.version === prev.version) ? n : prev,
+    )
+  }, [])
   const [dismissed, dismiss] = useState<string[]>([])
   const [settings, manage] = useState<'home' | 'inbox'>()
   const [times, mute] = useState(unmuted)
@@ -91,16 +103,20 @@ export function SocialEntry({
       reading = true
       void window.companion
         .socialBadge()
-        .then((fresh) => {
+        .then(async (recovered) => {
+          if (disposed) return
+          // The restore response itself can have been held across a reconnect
+          // before the batched push arrives. Recheck after that response.
+          const fresh = await window.companion.socialBadge()
           if (disposed) return
           reading = false
           const at = Date.now()
-          if (again || at < now || fresh.version < totals.version) {
+          if (again || at < now || fresh.version < Math.max(totals.version, recovered.version)) {
             again = false
             timer = window.setTimeout(check, 100)
             return
           }
-          update((previous) => (fresh.version >= previous.version ? fresh : previous))
+          updateIfNew(fresh)
           mute((previous) => (previous === times ? due(previous, now) : previous))
         })
         .catch(() => {
@@ -118,7 +134,7 @@ export function SocialEntry({
       window.removeEventListener('focus', check)
       document.removeEventListener('visibilitychange', check)
     }
-  }, [times, totals.version])
+  }, [times, totals.version, updateIfNew])
   useEffect(() => {
     dismiss((previous) =>
       previous.every((key) => notices.some((item) => item.key === key))
@@ -127,14 +143,13 @@ export function SocialEntry({
     )
   }, [notices])
   useEffect(() => {
-    const updateIfNew = (n: SocialCount) => update((prev) => (n.version >= prev.version ? n : prev))
     const off = window.companion.onSocial(updateIfNew)
     void window.companion
       .socialBadge()
       .then(updateIfNew)
       .catch(() => {})
     return off
-  }, [])
+  }, [updateIfNew])
   return (
     <>
       <button
@@ -175,7 +190,7 @@ export function SocialEntry({
         !open &&
         notice &&
         createPortal(
-          <div className={'mail-notice row ' + notice.kind} role="status">
+          <div key={notice.key} className={'mail-notice row ' + notice.kind} role="status">
             <button
               title="查看全部提醒与免打扰"
               aria-label="查看全部提醒与免打扰"
@@ -188,7 +203,17 @@ export function SocialEntry({
               {active.length > 1 && active.length + (partial ? ' 项' : ' 类')}
             </button>
             <span className="grow clip">{notice.label}</span>
-            <button onClick={() => show({ kind: notice.kind, platform: notice.platform })}>
+            <button
+              onClick={() => {
+                if (starting.current) return
+                starting.current = true
+                show({
+                  kind: notice.kind,
+                  platform: notice.platform,
+                  target: { key: notice.key, version: totals.version, times },
+                })
+              }}
+            >
               {notice.action}
             </button>
             <button
@@ -231,6 +256,8 @@ export function SocialEntry({
                 direct={open.dial}
                 destination={open.kind}
                 initialPlatform={open.platform}
+                notice={open.target}
+                updateBadge={updateIfNew}
                 drafts={drafts}
                 write={write}
                 close={() => {

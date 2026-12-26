@@ -3,14 +3,16 @@
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-export function saveTour(slides, subject, { reconnect, expiry, quiet }) {
-  const heading = quiet
-    ? '静音结束时的五封信'
-    : expiry
-      ? '四封信 · 唤醒后再核对'
-      : reconnect
-        ? '四封信 · 断线再连接'
-        : '同名的四封信'
+export function saveTour(slides, subject, { reconnect, expiry, quiet, relay }) {
+  const heading = relay
+    ? '重连后的同名来信'
+    : quiet
+      ? '静音结束时的五封信'
+      : expiry
+        ? '四封信 · 唤醒后再核对'
+        : reconnect
+          ? '四封信 · 断线再连接'
+          : '同名的四封信'
   const folder = mkdtempSync(resolve(import.meta.dirname, '../.tmp/mail-tour-'))
   const trace = slides.map(({ image, ...step }) => step)
   writeFileSync(join(folder, 'steps.json'), JSON.stringify({ subject, steps: trace }, null, 2) + '\n')
@@ -112,7 +114,9 @@ function show(i){
   get('page').textContent=num(current+1)+' / '+frames.length
   for(const key of ['title','instruction','result']) get(key).textContent=step[key]
   get('clock').hidden=!step.clock
-  if(step.clock){
+  if(step.clock?.sidebar && step.clock.urgent===undefined){
+    get('clock').textContent='模拟时钟 · '+(step.clock.offset===0?'全局恢复时点':'全局恢复前 15 分钟')+' · 侧栏 '+step.clock.sidebar
+  }else if(step.clock){
     const {offset,urgent}=step.clock
     const distance=Math.abs(offset)
     const value=distance===600001?'10 分钟零 1 毫秒':distance%60000===0?distance/60000+' 分钟':distance%1000===0?distance/1000+' 秒':distance+' 毫秒'

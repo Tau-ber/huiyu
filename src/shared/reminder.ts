@@ -3,6 +3,15 @@ export type Destination = 'all' | 'unknown' | 'soon' | 'pending' | 'errors' | 'f
 type Notice = { kind: Exclude<Destination, 'all'>; label: string; action: string; platform?: Platform }
 
 export function noticeKey({ kind, platform, label }: Notice, { changes }: SocialCount) {
+  if (kind === 'full' && changes) {
+    return (
+      label +
+      '/' +
+      (platform ? [platform] : platforms)
+        .map((p) => changes[p].pending + ':' + changes[p].unknown)
+        .join('/')
+    )
+  }
   if (!changes || (kind !== 'soon' && kind !== 'pending' && kind !== 'unknown')) return label
   const scopes = platform ? [platform] : platforms
   return label + '/' + scopes.map((p) => changes[p][kind]).join('/')
@@ -110,6 +119,22 @@ export function homeReminders(original: SocialCount, times: QuietTimes) {
     }
   }
   return { count, active, paused: false, partial: true }
+}
+
+// Freeze only the displayed notice and its scope, never a sender or message.
+// A wake or a change to a muted platform need not invalidate this target.
+export type NoticeTarget = { key: string; version: number; times: QuietTimes }
+export function matchesNotice(target: NoticeTarget, fresh: SocialCount, box: Inbox, now: number) {
+  if (fresh.version < target.version || fresh.version !== box.version || !fresh.changes) return false
+  const times = due(target.times, now)
+  const live = socialCount(box, now)
+  const current = homeReminders(live, times)
+  return current.active.some((item) => {
+    if (noticeKey(item, fresh) !== target.key) return false
+    // Two QQ letters can trade places in the urgent window in transit.
+    // A still identical urgent count must not mask one expired pending row.
+    return item.kind !== 'soon' || fresh.byPlatform?.qq.pending === live.byPlatform?.qq.pending
+  })
 }
 
 // Keep only category flags and counts. Never pass through an account, status

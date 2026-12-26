@@ -175,6 +175,8 @@ export async function inboxReadGate({ app, page }) {
     const gate = (globalThis.mailTest = {
       next: null,
       ops: [],
+      closed: [],
+      badge: null,
       release: null,
       finished: 0,
       restore: () => ipcMain._invokeHandlers.set(channel, handler),
@@ -187,6 +189,7 @@ export async function inboxReadGate({ app, page }) {
     }
     ipcMain._invokeHandlers.set(channel, async (event, c) => {
       gate.ops.push(c.op)
+      if (c.op === 'cancel') gate.closed.push(c.id)
       const draft = gate.next === 'draft' || gate.next === 'draftError'
       const cleanup = gate.next === 'clearResult' || gate.next === 'clearRequest'
       const single = gate.next === 'discardRequest' || gate.next === 'discardResult'
@@ -211,6 +214,7 @@ export async function inboxReadGate({ app, page }) {
       }
       const response = await handler(event, c)
       if (!gated) return response
+      if (gated === 'badge') gate.badge = response
       if (draft && typeof response.draft !== 'string') throw Error('预期本地拟稿结果')
       if (gated === 'error') return { ...response, error: '本机测试读取失败' }
       if (gated.changeOutcome) {
@@ -274,7 +278,9 @@ export async function inboxReadGate({ app, page }) {
       g.restore()
       return g.finished
     })
-  return { gate, ops, held, release, restore }
+  const closedLetters = () => app.evaluate(() => [...globalThis.mailTest.closed])
+  const heldBadge = () => app.evaluate(() => globalThis.mailTest.badge)
+  return { gate, ops, held, release, restore, closedLetters, heldBadge }
 }
 
 export function mailControlFit(scope) {

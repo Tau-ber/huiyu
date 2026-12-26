@@ -47,6 +47,7 @@ import {
   type Platform,
   type ReviewOutcome,
   type SocialCommand,
+  type SocialCount,
   type SocialResult,
 } from '../shared/social'
 import { Modal, Seal, useApp } from './ui'
@@ -56,7 +57,7 @@ import { Quiet } from './Quiet'
 import { PhraseButton, type DialDraft } from './Phrases'
 import { ReplyDial, type ReplyControls, type ReplyInput } from './ReplyDial'
 import { ReplySuggestion, type DraftRequest, type DraftOffer } from './ReplySuggestion'
-import type { Destination } from '../shared/reminder'
+import { matchesNotice, type NoticeTarget, type Destination } from '../shared/reminder'
 import { defaults, expired, nextPending, pending, resultList, type Filters } from '../shared/inbox'
 import { discardPreview, type DiscardPreview } from '../shared/clear-preview'
 import { DiscardDialog, InboxList, ThreadActions, Deadline, useNow } from './Inbox'
@@ -77,6 +78,8 @@ export default function Mailbox({
   direct,
   destination,
   initialPlatform,
+  notice,
+  updateBadge,
   close,
   version,
   drafts: saved,
@@ -87,6 +90,8 @@ export default function Mailbox({
   direct?: boolean
   destination: Destination
   initialPlatform?: Platform
+  notice?: NoticeTarget
+  updateBadge: (n: SocialCount) => void
   close: () => void
   version: number
   drafts: ReplyDrafts
@@ -142,7 +147,7 @@ export default function Mailbox({
     })
   }, [box, write])
   const first = useRef(!direct)
-  const apply = (b: Inbox) => {
+  const apply = (b: Inbox, verified = false) => {
     if (newest.current && newest.current.version > b.version) return
     newest.current = b
     // Re-selecting a changed row must not make it the owner of the old editor.
@@ -156,6 +161,11 @@ export default function Mailbox({
     setBox(b)
     if (first.current) {
       first.current = false
+      if (notice && !verified) {
+        select(initialPlatform ?? b.links.find((l) => l.phase !== 'off')?.platform ?? 'qq')
+        fail('这条提醒已变化，请在列表中重新选择。')
+        return
+      }
       const issue =
         destination === 'errors'
           ? b.links.find((l) => l.phase === 'error')
@@ -183,11 +193,26 @@ export default function Mailbox({
     let alive = true
     void window.companion
       .social({ op: 'read' })
-      .then((r) => {
+      .then(async (r) => {
         if (!alive) return
         if (r.error) throw new Error()
+        let verified = false
+        if (notice && first.current) {
+          // The first read can cross a reconnect. Match it to a subsequent
+          // badge, even when the replacement has the same title and count.
+          const fresh = await window.companion.socialBadge()
+          if (!alive || !first.current) return
+          if (fresh.version < Math.max(notified.current, r.inbox.version)) throw new Error()
+          updateBadge(fresh)
+          if (fresh.version > r.inbox.version) {
+            // A newer badge triggers a fresh list read, never show the old one.
+            if (fresh.version === version) refresh((v) => v + 1)
+            return
+          }
+          verified = matchesNotice(notice, fresh, r.inbox, Date.now())
+        }
         if (!newest.current) fail('')
-        apply(r.inbox)
+        apply(r.inbox, verified)
       })
       .catch(() => {
         if (alive) fail('未能读取社交消息。')
@@ -195,7 +220,7 @@ export default function Mailbox({
     return () => {
       alive = false
     }
-  }, [version, retry])
+  }, [version, retry, notice, updateBadge])
   const message = box?.letters.find((m) => m.id === opened)
   const conflicts = new Set<string>()
   for (const m of box?.letters ?? []) {
