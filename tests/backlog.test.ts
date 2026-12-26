@@ -84,7 +84,12 @@ test('最早到期与等待最久分别定位，跳过拟稿中、过期和已�
 })
 
 test('满箱空位与自动可替换位置分开计算，模拟和真实移出候选分开', () => {
-  const box = inbox(Array.from({ length: inboxLimit }, (_, i) => sample(String(i), { demo: i % 2 === 0 })))
+  const box = inbox(
+    Array.from({ length: inboxLimit }, (_, i) =>
+      sample(String(i), i % 2 ? { demo: false, platform: 'weixin' } : {}),
+    ),
+  )
+  box.links[1].phase = 'online'
   const stats = backlog(box, {}, now)
   assert.equal(stats.free, 0)
   assert.equal(stats.clearable, 0)
@@ -99,12 +104,18 @@ test('满箱空位与自动可替换位置分开计算，模拟和真实移出�
 })
 
 test('移出核对拒绝空清单、混选、重复、版本变化、草稿和状态变化，不扩大为新来信', () => {
-  const box = inbox([sample('a'), sample('b', { expiresAt: now + 1 }), sample('c', { demo: false })])
-  const selection = { ids: ['a', 'b'], version: box.version, demo: true }
+  const box = inbox([
+    sample('a'),
+    sample('b', { expiresAt: now + 1 }),
+    sample('c', { demo: false, platform: 'weixin' }),
+  ])
+  box.links[1].phase = 'online'
+  const [a, b, c] = box.letters
+  const selection = { letters: [a, b], version: box.version, demo: true }
   assert.ok(canConfirmRemoval(box, {}, now, selection))
-  assert.ok(canConfirmRemoval(box, {}, now, { ...selection, demo: false, ids: ['c'] }))
-  for (const ids of [[], ['a', 'a'], ['a', 'c'], ['c'], ['gone'], Array(1)]) {
-    assert.ok(!canConfirmRemoval(box, {}, now, { ...selection, ids }))
+  assert.ok(canConfirmRemoval(box, {}, now, { ...selection, demo: false, letters: [c] }))
+  for (const letters of [[], [a, a], [a, c], [c], [sample('gone')], Array(1)]) {
+    assert.ok(!canConfirmRemoval(box, {}, now, { ...selection, letters }))
   }
   assert.ok(!canConfirmRemoval(box, {}, now + 1, selection))
   assert.ok(!canConfirmRemoval(box, { a: ' ' }, now, selection))
@@ -119,8 +130,40 @@ test('移出核对拒绝空清单、混选、重复、版本变化、草稿和�
     { attempt: '之前的回送' },
     { expired: true },
   ] as const) {
-    const changed = sample('b', update)
+    const changed = { ...b, ...update }
     assert.ok(!removable(changed, {}, now))
     assert.ok(!canConfirmRemoval(inbox([box.letters[0], changed]), {}, now, selection))
   }
+})
+
+test('同版本同编号不能转给另一封来信，断线、来源错配、身份冲突及重号均拒绝整批', () => {
+  const a = sample('a')
+  const b = sample('b', { platform: 'weixin' })
+  const review = { letters: [a, b], version: 7, demo: true }
+  const current = inbox([{ ...b }, { ...a }])
+  assert.ok(canConfirmRemoval(current, {}, now, review))
+  for (const fields of [
+    { platform: 'telegram' },
+    { peer: '另一群' },
+    { group: true },
+    { author: '另一个人' },
+    { thread: '另一话题' },
+    { text: '另一个问题' },
+    { at: now + 1 },
+    { expiresAt: now + 500 },
+  ] satisfies Partial<Letter>[]) {
+    assert.ok(!canConfirmRemoval(inbox([a, { ...b, ...fields }]), {}, now, review))
+  }
+  for (const phase of ['off', 'connecting', 'error', 'online'] as const) {
+    const disconnected = inbox([a, b])
+    disconnected.links[1].phase = phase
+    assert.deepEqual(backlog(disconnected, {}, now).demo, [a])
+    assert.ok(!canConfirmRemoval(disconnected, {}, now, review))
+  }
+  const ambiguous = inbox([a, b, { ...b, platform: 'telegram' }])
+  assert.deepEqual(backlog(ambiguous, {}, now).demo, [a])
+  assert.ok(!canConfirmRemoval(ambiguous, {}, now, review))
+  const blocked = new Set([b.id])
+  assert.deepEqual(backlog(current, {}, now, blocked).demo, [a])
+  assert.ok(!canConfirmRemoval(current, {}, now, review, blocked))
 })

@@ -129,12 +129,16 @@ export default function Mailbox({
   const drafts = useMemo(() => visibleDrafts(box?.letters ?? [], saved, now), [box, saved, now])
   useEffect(() => {
     if (!box) return
-    const keep = new Set(box.letters.filter((l) => l.state === 'pending' && !l.expired).map((l) => l.id))
-    write((old) =>
-      Object.keys(old).every((id) => keep.has(id))
-        ? old
-        : Object.fromEntries(Object.entries(old).filter(([id]) => keep.has(id))),
-    )
+    const rows = new Map(box.letters.map((m) => [m.id, m]))
+    write((old) => {
+      const entries = Object.entries(old)
+      const keep = entries.filter(([id, draft]) => {
+        const m = rows.get(id)
+        // A status on a different letter cannot retire the original draft.
+        return m && (!sameIdentity(draft.owner, m) || (m.state === 'pending' && !m.expired))
+      })
+      return keep.length === entries.length ? old : Object.fromEntries(keep)
+    })
   }, [box, write])
   const first = useRef(!direct)
   const apply = (b: Inbox) => {
@@ -142,7 +146,12 @@ export default function Mailbox({
     newest.current = b
     // Re-selecting a changed row must not make it the owner of the old editor.
     // Forget removed rows and retain at most the current inbox's identities.
-    remember((old) => new Map(b.letters.map((m) => [m.id, old.get(m.id) ?? saved[m.id]?.owner ?? m])))
+    remember(
+      (old) =>
+        new Map(
+          b.letters.map((m) => [m.id, old.get(m.id) ?? (saved[m.id]?.value ? saved[m.id].owner : m)]),
+        ),
+    )
     setBox(b)
     if (first.current) {
       first.current = false
@@ -190,8 +199,12 @@ export default function Mailbox({
     }
   }, [version, retry])
   const message = box?.letters.find((m) => m.id === opened)
-  const owner = message && owners.get(message.id)
-  const changed = message && owner && !sameIdentity(owner, message)
+  const conflicts = new Set<string>()
+  for (const m of box?.letters ?? []) {
+    const owner = owners.get(m.id)
+    if (owner && !sameIdentity(owner, m)) conflicts.add(m.id)
+  }
+  const changed = message && conflicts.has(message.id)
   const visit = useRef(0)
   useLayoutEffect(() => {
     visit.current++
@@ -447,6 +460,8 @@ export default function Mailbox({
               change={change}
               onSelect={view}
               clear={(ids) => clear(ids)}
+              readInbox={readInbox}
+              blockedIds={conflicts}
               discardPending={(ids, version) => clear(ids, version)}
             />
           </div>
@@ -466,6 +481,9 @@ export default function Mailbox({
               <div className="stack letter-view">
                 <strong className="bot-title">{replyRecipient(message)}</strong>
                 <p role="alert">原信信息已变化。为避免回复给其他人，已暂停编辑。</p>
+                {!saved[message.id]?.value && (
+                  <small>如果复核后仍无法编辑，请关闭「社交消息」再打开，重新确认来信对象。</small>
+                )}
                 <button onClick={() => void act({ op: 'read' })}>重新核对来信</button>
               </div>
             ) : message ? (

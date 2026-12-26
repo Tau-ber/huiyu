@@ -91,6 +91,8 @@ type Props = {
   onSelect: (m: Letter) => void
   change: (f: Filters) => void
   clear: (ids: string[]) => Promise<boolean>
+  readInbox: () => Promise<Inbox>
+  blockedIds: ReadonlySet<string>
   discardPending: (ids: string[], version: number) => Promise<boolean>
 }
 export function InboxList({
@@ -103,6 +105,8 @@ export function InboxList({
   onSelect,
   change,
   clear,
+  readInbox,
+  blockedIds,
   discardPending,
 }: Props) {
   const [backlog, showBacklog] = useState(false)
@@ -283,6 +287,8 @@ export function InboxList({
             change(choice)
             onSelect(m)
           }}
+          readInbox={readInbox}
+          blockedIds={blockedIds}
           discardPending={discardPending}
         />
       )}

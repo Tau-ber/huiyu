@@ -1,5 +1,6 @@
 import { inboxLimit, platforms, type Inbox, type Letter, type Platform } from './social'
 import { canClear, defaults, pending, resultList, type Filters } from './inbox'
+import { sameIdentity } from './mail-dial'
 
 export const views = ['pending', 'soon', 'draft', 'unknown', 'clearable'] as const
 export type View = (typeof views)[number]
@@ -13,7 +14,25 @@ export function removable(m: Letter, drafts: Record<string, string>, now: number
   return pending(m, now) && !m.working && !m.attempt && !drafts[m.id]
 }
 
-export function backlog(box: Inbox, drafts: Record<string, string>, now: number) {
+// An ambiguous local ID cannot be addressed safely by the removal command.
+function eligible(box: Inbox, drafts: Record<string, string>, now: number, blocked?: ReadonlySet<string>) {
+  const counts = new Map<string, number>()
+  for (const m of box.letters) counts.set(m.id, (counts.get(m.id) ?? 0) + 1)
+  return box.letters.filter(
+    (m) =>
+      counts.get(m.id) === 1 &&
+      !blocked?.has(m.id) &&
+      removable(m, drafts, now) &&
+      box.links.some((link) => link.platform === m.platform && link.phase === (m.demo ? 'demo' : 'online')),
+  )
+}
+
+export function backlog(
+  box: Inbox,
+  drafts: Record<string, string>,
+  now: number,
+  blocked?: ReadonlySet<string>,
+) {
   const { letters } = box
   const free = Math.max(0, inboxLimit - letters.length)
   const clearable = letters.filter(canClear).length
@@ -34,7 +53,8 @@ export function backlog(box: Inbox, drafts: Record<string, string>, now: number)
   const expiring = waiting
     .filter((m) => m.expiresAt !== undefined)
     .sort((a, b) => a.expiresAt! - b.expiresAt!)
-  const candidates = waiting.filter((m) => removable(m, drafts, now))
+  const allowed = new Set(eligible(box, drafts, now, blocked))
+  const candidates = waiting.filter((m) => allowed.has(m))
   return {
     free,
     clearable,
@@ -46,19 +66,23 @@ export function backlog(box: Inbox, drafts: Record<string, string>, now: number)
   }
 }
 
-// A confirmation remains tied to the exact inbox revision and chosen IDs.
-// Neither a new arrival nor a newly unlocked item is ever added implicitly.
+export type RemovalReview = { version: number; demo: boolean; letters: Letter[] }
+
+// Derive the IDs to send from the very same rows shown on the review screen.
 export function canConfirmRemoval(
   box: Inbox,
   drafts: Record<string, string>,
   now: number,
-  selection: { ids: string[]; version: number; demo: boolean },
+  selection: RemovalReview,
+  blocked?: ReadonlySet<string>,
 ) {
-  const { ids, version, demo } = selection
-  if (box.version !== version || !ids.length || ids.length > inboxLimit || new Set(ids).size !== ids.length)
-    return false
-  const valid = new Set(
-    box.letters.filter((m) => m.demo === demo && removable(m, drafts, now)).map((m) => m.id),
-  )
-  return Array.from(ids).every((id) => valid.has(id))
+  const { letters, version, demo } = selection
+  if (box.version !== version || !letters.length || letters.length > inboxLimit) return false
+  const valid = new Map(eligible(box, drafts, now, blocked).map((m) => [m.id, m]))
+  for (const original of letters) {
+    const current = original && valid.get(original.id)
+    if (!current || current.demo !== demo || !sameIdentity(original, current)) return false
+    valid.delete(current.id)
+  }
+  return true
 }

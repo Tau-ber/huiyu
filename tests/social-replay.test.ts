@@ -385,3 +385,46 @@ test('模拟收件箱满时明确拒绝第 61 封和新平台首封示例，保�
   assert.equal(accepted.inbox.letters[0].author, next.actor)
   assert.equal(f.sent.length, 0)
 })
+
+test('三平台外部编号和正文相同，重连后不可复用旧清单，新清单只移出所选两封', async (t) => {
+  const f = fixture(t)
+  for (const platform of ['qq', 'weixin', 'telegram'] as const) {
+    await f.online(platform)
+    f.deliver('same')
+  }
+  const before = f.read()
+  const [other, keep, qq] = before.letters
+  assert.deepEqual(
+    before.letters.map((m) => m.platform),
+    ['telegram', 'weixin', 'qq'],
+  )
+  assert.equal(new Set(before.letters.map((m) => m.id)).size, 3)
+  const batch = (version: number, id: string): SocialCommand => ({
+    op: 'discardPending',
+    version,
+    ids: [other.id, id],
+  })
+  await f.run({ op: 'disconnect', platform: 'qq' })
+  await f.online('qq')
+  f.deliver('same')
+  const refreshed = f.read()
+  const next = refreshed.letters[0]
+  assert.notEqual(next.id, qq.id)
+  const notices = f.counts.length
+  for (const cmd of [
+    batch(before.version, qq.id),
+    batch(refreshed.version, qq.id),
+    batch(before.version, next.id),
+  ]) {
+    assert.ok((await f.execute(cmd)).error)
+    assert.deepEqual(f.read(), refreshed)
+  }
+  assert.equal(f.counts.length, notices)
+  const valid = batch(refreshed.version, next.id)
+  const { inbox } = await f.run(valid)
+  assert.deepEqual(inbox, { ...refreshed, version: refreshed.version + 1, letters: [keep] })
+  assert.ok((await f.execute(valid)).error)
+  assert.deepEqual(f.read(), inbox)
+  assert.equal(f.counts.length, notices + 1)
+  assert.deepEqual(f.sent, [])
+})

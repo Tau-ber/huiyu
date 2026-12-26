@@ -195,3 +195,5 @@ await offlineWindow(
     console.log('通过 · 过期清单失效、满箱移出后恢复接收、待核实与草稿保留、平台网络零调用')
   },
 )
+
+await import('./verify-backlog-races.mjs')

@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { ArrowRight, ClockCounterClockwise, ClockCountdown } from '@phosphor-icons/react'
-import { backlog, canConfirmRemoval, views } from '../shared/backlog'
+import { backlog, canConfirmRemoval, views, type RemovalReview } from '../shared/backlog'
+import { sameIdentity } from '../shared/mail-dial'
 import { defaults, remaining, statusLabel, type Filters } from '../shared/inbox'
 import { botName, inboxLimit, type Inbox, type Letter } from '../shared/social'
 import { Modal } from './ui'
@@ -10,6 +11,8 @@ type Props = {
   box: Inbox
   now: number
   drafts: Record<string, string>
+  readInbox: () => Promise<Inbox>
+  blockedIds: ReadonlySet<string>
   jump: (filter: Filters, m: Letter) => void
   discardPending: (ids: string[], version: number) => Promise<boolean>
   close: () => void
@@ -40,21 +43,35 @@ function Address({ m }: { m: Letter }) {
   )
 }
 
-type Review = { ids: string[]; version: number; demo: boolean; letters: Letter[] }
-export function Backlog({ box, now, drafts, jump, discardPending, close }: Props) {
+export function Backlog({ box, now, drafts, jump, readInbox, blockedIds, discardPending, close }: Props) {
   const [source, selectSource] = useState<'live' | 'demo'>()
-  const [picked, choose] = useState<string[]>([])
-  const [review, confirm] = useState<Review>()
+  const [picked, choose] = useState<Letter[]>([])
+  const [review, confirm] = useState<RemovalReview>()
+  const active = useRef<RemovalReview | undefined>(undefined)
   const [busy, wait] = useState(false)
   const [failed, fail] = useState(false)
   const [notice, tell] = useState('')
-  const data = backlog(box, drafts, now)
+  const data = backlog(box, drafts, now, blockedIds)
   const demo = source === 'demo'
   const kind = demo ? '模拟来信' : '平台来信'
   const candidates = source ? data[source] : []
-  const chosen = candidates.filter((m) => picked.includes(m.id))
+  const selected = (m: Letter) => picked.some((p) => sameIdentity(p, m))
+  const chosen = candidates.filter(selected)
+  const dropped = chosen.length !== picked.length
   const changed =
-    failed || chosen.length !== picked.length || (review && !canConfirmRemoval(box, drafts, now, review))
+    failed || dropped || (!!review && !canConfirmRemoval(box, drafts, now, review, blockedIds))
+  // Remember an interruption even if the user clears the new draft again.
+  // Only unchanged rows can stay checked when returning to the list.
+  useLayoutEffect(() => {
+    if (dropped) choose(chosen)
+    if (changed && !failed) fail(true)
+  }, [dropped, chosen, changed, failed])
+  useLayoutEffect(() => {
+    active.current = changed ? undefined : review
+    return () => {
+      active.current = undefined
+    }
+  }, [changed, review])
   const blocked = !data.free && !data.clearable
   function show(next?: 'live' | 'demo') {
     selectSource(next)
@@ -64,18 +81,26 @@ export function Backlog({ box, now, drafts, jump, discardPending, close }: Props
     tell('')
   }
   function revise() {
-    choose(chosen.map((m) => m.id))
+    choose(chosen)
     confirm(undefined)
     fail(false)
   }
   async function commit() {
-    if (!review || busy || changed) return
-    if (!canConfirmRemoval(box, drafts, Date.now(), review)) return fail(true)
+    if (!review || busy || changed || active.current !== review) return
+    if (!canConfirmRemoval(box, drafts, Date.now(), review, blockedIds)) return fail(true)
     wait(true)
     try {
-      if (!(await discardPending(review.ids, review.version))) return fail(true)
+      // Re-read without changing the review. The hub still checks the version
+      // and the entire batch atomically when it receives the final command.
+      const fresh = await readInbox()
+      if (active.current !== review || !canConfirmRemoval(fresh, drafts, Date.now(), review, blockedIds))
+        return fail(true)
+      const ids = review.letters.map((m) => m.id)
+      if (!(await discardPending(ids, review.version))) return fail(true)
       show()
-      tell('已从本机移出 ' + review.ids.length + ' 条' + kind + '。')
+      tell('已从本机移出 ' + ids.length + ' 条' + kind + '。')
+    } catch {
+      fail(true)
     } finally {
       wait(false)
     }
@@ -203,7 +228,7 @@ export function Backlog({ box, now, drafts, jump, discardPending, close }: Props
           <p className="backlog-guide">
             {review
               ? '将从本机移出以下 ' +
-                review.ids.length +
+                review.letters.length +
                 ' 条' +
                 kind +
                 '。移出后无法恢复，不会回复对方，也不会更改平台上的消息。'
@@ -221,9 +246,9 @@ export function Backlog({ box, now, drafts, jump, discardPending, close }: Props
                   <label key={m.id} className="backlog-line row">
                     <input
                       type="checkbox"
-                      checked={picked.includes(m.id)}
+                      checked={selected(m)}
                       onChange={(e) =>
-                        choose(e.target.checked ? [...picked, m.id] : picked.filter((id) => id !== m.id))
+                        choose(e.target.checked ? [...picked, m] : picked.filter((p) => p.id !== m.id))
                       }
                     />
                     <span className="grow">
@@ -248,7 +273,9 @@ export function Backlog({ box, now, drafts, jump, discardPending, close }: Props
                 确认移出本机
               </button>
             )}
-            <small className="grow">已选 {picked.length} 条</small>
+            <small className="grow">
+              {review && changed ? '原清单 ' + review.letters.length : '已选 ' + picked.length} 条
+            </small>
             <button disabled={busy} onClick={() => show()}>
               取消
             </button>
@@ -266,7 +293,6 @@ export function Backlog({ box, now, drafts, jump, discardPending, close }: Props
                 disabled={!chosen.length}
                 onClick={() =>
                   confirm({
-                    ids: chosen.map((m) => m.id),
                     version: box.version,
                     demo,
                     letters: chosen,

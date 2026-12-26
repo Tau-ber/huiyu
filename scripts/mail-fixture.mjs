@@ -142,6 +142,14 @@ export async function inboxReadGate({ app, page }) {
       if (!gated) return response
       if (draft && typeof response.draft !== 'string') throw Error('预期本地拟稿结果')
       if (gated === 'error') return { ...response, error: '本机测试读取失败' }
+      if (gated.moveToWeixin) {
+        // Corrupt a single test snapshot only. The real hub keeps the original QQ row.
+        const row = response.inbox.letters.find((m) => m.id === gated.moveToWeixin)
+        if (row?.platform !== 'qq') throw Error('预期模拟 QQ 来信')
+        row.platform = 'weixin'
+        if (gated.unknown) row.state = 'unknown'
+        return response
+      }
       if (gated === 'replace') {
         response.inbox.letters[0].peer = '另一个群'
         return response
