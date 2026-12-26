@@ -212,13 +212,15 @@ export function SocialEntry({
                   if (settings === 'home' && !jump) show(undefined)
                   manage(undefined)
                 },
-                times,
+                // The settings reflect the user's choice immediately. Only the
+                // home badge waits for a fresh count before displaying it.
+                times: due(times, Date.now()),
                 set: (scope, period) => {
                   dismiss([])
                   const now = Date.now()
                   mute((previous) => ({
                     ...previous,
-                    [scope]: period === null ? now : quietUntil(period, now),
+                    [scope]: period === null ? 0 : quietUntil(period, now),
                   }))
                 },
               }}

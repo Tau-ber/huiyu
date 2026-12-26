@@ -161,3 +161,31 @@ for (const manual of [false, true]) {
     )
   })
 }
+
+// Keep a restore in flight while the user changes their mind.
+await offlineWindow('quiet-rearm', async (ctx) => {
+  const { page, click, ipc, btn, q } = ctx
+  await ctx.size(1180, 800)
+  await ipc({ op: 'demo', platform: 'weixin' })
+  await wakeAndWait(ctx, await page.evaluate(() => Date.now()))
+  await pause(ctx, '全部平台', '直到退出')
+  await click('社交消息')
+  await click('提醒与免打扰')
+  const status = sheet(ctx).getByRole('status')
+  const g = await inboxReadGate(ctx)
+  await g.gate('badge')
+  await click('恢复提醒')
+  await g.held()
+  assert.equal(await status.innerText(), '提醒已开启')
+  await click('1 小时')
+  const changed = await status.innerText()
+  assert.match(changed, /免打扰至 /)
+  await g.release()
+  assert.equal(await status.innerText(), changed)
+  await sheet(ctx).getByTitle('关闭').click()
+  await ctx.close()
+  assert.equal(await btn('社交消息').locator('small').innerText(), '免打扰')
+  assert.equal(await q('.mail-notice').count(), 0)
+  assert.equal(await g.restore(), 1)
+  console.log('通过 · 手动恢复立即更新设置，旧计数迟到不能撤销重新设定的一小时静音')
+})
