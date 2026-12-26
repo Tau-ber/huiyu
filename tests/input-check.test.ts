@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
+import { checkRecord } from '../src/device/check-record'
 import { Reports, type InputSignal } from '../src/device/protocol'
 import {
   checkProgress,
@@ -317,9 +318,58 @@ test('连续 60,000 次输入只保存计数与最近一项，超大计数不会
   assert.doesNotMatch(JSON.stringify(state), /序号|sequence|buffer|device|reportId|payload|timestamp/i)
 })
 
+test('记录区分覆盖与按提示核对，保留零号错位、暂停与未松开状态', () => {
+  const source = { physical: false, model: 'Rev D', lost: false, platform: 'Win32', version: '0.27.0' }
+  const example = new ExampleInputs()
+  let s = startCheck()
+  for (let i = 0; i < 12; i++) s = example.tap(i).reduce(checkSignal, s)
+  const free = checkRecord(s, source)
+  assert.match(free, /Windows.*\n模拟演示.*\n输入覆盖 12\/12\n逐项核对未开始/)
+  assert.doesNotMatch(free, /Rev D|实体输入/)
+  s = postpone(toggleGuide(s))
+  s = example.tap(0).reduce(checkSignal, s)
+  assert.match(checkRecord(s, source), /提示 K02，收到 K01/)
+  s = example.tap(1).reduce(checkSignal, s)
+  s = example.edge(7, true).reduce(checkSignal, toggleGuide(s))
+  const paused = checkRecord(s, source)
+  assert.match(paused, /逐项核对 1\/12（已暂停）\n待核对 · K01、K03/)
+  assert.match(paused, /未松开 · K08/)
+  assert.match(paused, /K01 2　K02 2　K03 1/)
+})
+
+test('记录只带固定来源与聚合计数，断开后可复核，型号与系统信息不透传', () => {
+  const s = startCheck([0])
+  s.ignored.invalid = s.gaps = s.spots[8].count = 10000
+  const source = { physical: true, model: 'G-ER.1', lost: true, platform: 'MacIntel', version: '0.27.0' }
+  const before = structuredClone(s)
+  const text = checkRecord(s, source)
+  assert.deepEqual(s, before)
+  assert.match(text, /v0\.27\.0 · macOS.*\n实体输入 · G-ER\.1（已断开/)
+  assert.match(text, /未松开 · 按下旋钮/)
+  assert.match(text, /K09 9999\+/)
+  assert.match(text, /格式不符 9999\+　序号跳变 9999\+/)
+  const extra = { ...source, platform: 'Win32-private', model: 'private', version: '1.0.0-private' }
+  const safe = checkRecord(s, extra)
+  assert.doesNotMatch(safe, /private/)
+  assert.match(safe, /版本未知 · Windows.*\n实体输入 · 型号未确认/)
+})
+
 test('检查面板和模拟输入不依赖模型、凭据、存储、USB 写入或其他应用数据', () => {
-  for (const path of ['src/device/input-check.ts', 'src/renderer/InputCheck.tsx']) {
-    const source = readFileSync(path, 'utf8')
+  for (const path of [
+    'src/device/input-check.ts',
+    'src/device/check-record.ts',
+    'src/renderer/InputCheck.tsx',
+    'src/renderer/InputRecord.tsx',
+  ]) {
+    const preview = path.endsWith('/InputRecord.tsx')
+    let source = readFileSync(path, 'utf8')
+    if (preview) {
+      // The preview can read the OS family and write its displayed text, never read the clipboard.
+      assert.equal(source.match(/navigator\./g)?.length, 2)
+      source = source
+        .replace('navigator.platform', '')
+        .replace('navigator.clipboard.writeText(snapshot)', '')
+    }
     assert.doesNotMatch(
       source,
       /window\.(?!(?:add|remove)EventListener\('blur')|fetch\(|new WebSocket|sendFeatureReport|navigator\.|localStorage|indexedDB|console\.|\.virtualKey\(|\.enable\(|\.connect\(|\.setMapping\(|useApp\(/,
@@ -332,6 +382,10 @@ test('检查面板和模拟输入不依赖模型、凭据、存储、USB 写入�
           '../device/protocol',
           '../shared/layouts',
           '../device/input-check',
+          '../device/check-record',
+          ...(path.endsWith('/InputCheck.tsx') ? ['./InputRecord'] : []),
+          ...(path.endsWith('/check-record.ts') ? ['./input-check'] : []),
+          ...(preview ? ['./ui', '../../package.json'] : []),
           'react',
           'react-dom',
           '@phosphor-icons/react',

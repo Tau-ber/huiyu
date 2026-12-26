@@ -4,12 +4,15 @@ import {
   ArrowClockwise,
   ArrowCounterClockwise,
   Check,
+  ClipboardText,
   RadioButton,
   Info,
   Pulse,
   X,
 } from '@phosphor-icons/react'
 import type { Device, DeviceState } from '../device'
+import { reasons } from '../device/check-record'
+import { InputRecord } from './InputRecord'
 import {
   checks,
   checkProgress,
@@ -25,14 +28,6 @@ import {
 import type { FilterReason, InputSignal } from '../device/protocol'
 import { dialLabel, labels, type Layout } from '../shared/layouts'
 import './input-check.css'
-
-const reasons = {
-  duplicate: '重复序号',
-  held: '按住重报',
-  older: '过期序号',
-  unpaired: '单独松开',
-  invalid: '格式不符',
-} satisfies Record<FilterReason, string>
 
 type Source = { physical: boolean; enabled: boolean; layout: Layout }
 export function InputCheckButton({
@@ -143,6 +138,14 @@ function CheckDialog({
   const [model, setModel] = useState('')
   const [lost, setLost] = useState(false)
   const [details, setDetails] = useState(false)
+  const [record, showRecord] = useState(false)
+  const recordTrigger = useRef<HTMLButtonElement | null>(null)
+  useLayoutEffect(() => {
+    if (!record && recordTrigger.current) {
+      recordTrigger.current.focus({ preventScroll: true })
+      recordTrigger.current = null
+    }
+  }, [record])
   const { done, next, ignored } = checkProgress(state)
   const guide = state.guide?.active ? state.guide : undefined
   const held = state.spots.some((spot) => spot.phase !== 'idle')
@@ -213,7 +216,9 @@ function CheckDialog({
   }
   function key(e: KeyboardEvent<HTMLDialogElement>) {
     e.stopPropagation()
-    if (e.isDefaultPrevented()) return
+    // The preview owns keydown, but a simulated press begun before opening
+    // it must still receive its keyup in release().
+    if (record || e.isDefaultPrevented()) return
     if (e.nativeEvent.isComposing || e.keyCode === 229 || e.altKey || e.metaKey || e.ctrlKey) {
       if (['Enter', 'Escape', ' '].includes(e.key)) e.preventDefault()
       return
@@ -267,6 +272,7 @@ function CheckDialog({
       onKeyDown={key}
       onKeyUp={release}
       onCancel={(e) => {
+        if (e.target !== e.currentTarget) return
         e.preventDefault()
         back()
       }}
@@ -413,7 +419,7 @@ function CheckDialog({
         <div id="check-scope" className="grow">
           <strong>
             {lost
-              ? '本次记录仅在此页保留。'
+              ? '本轮已结束，可复制断开前的记录。'
               : physical
                 ? enabled
                   ? '本机映射已暂停，退出后恢复。'
@@ -426,6 +432,19 @@ function CheckDialog({
               : '不会执行映射、发送消息或改变设置。'}
           </small>
         </div>
+        <button
+          type="button"
+          className="check-record-open"
+          aria-haspopup="dialog"
+          aria-expanded={record}
+          onClick={(event) => {
+            recordTrigger.current = event.currentTarget
+            showRecord(true)
+          }}
+        >
+          <ClipboardText aria-hidden />
+          本轮记录
+        </button>
         {!physical && (
           <button
             className="check-repeat"
@@ -441,6 +460,15 @@ function CheckDialog({
           结束检查
         </button>
       </div>
+      {record && (
+        <InputRecord
+          state={state}
+          physical={physical}
+          model={model}
+          lost={lost}
+          close={() => showRecord(false)}
+        />
+      )}
     </dialog>
   )
 }
