@@ -213,7 +213,9 @@ test('只读与推送计数一致，断开重连保留各平台累计忽略数�
     assert.equal(badge.pending, 1)
     assert.equal(badge.byPlatform?.qq.discarded, total)
     assert.deepEqual(badge, counts.at(-1))
-    assert.deepEqual(badge, socialCount(hub.snapshot()))
+    const { changes, ...totals } = badge
+    assert.ok(changes)
+    assert.deepEqual(totals, socialCount(hub.snapshot()))
     assert.equal(hub.snapshot().links[0].stats?.discarded, 1)
     const disconnected = await hub.run({ op: 'disconnect', platform: 'qq' })
     assert.equal(disconnected.error, undefined)

@@ -2,6 +2,12 @@ import { socialCount, botName, platforms, type Platform, type Inbox, type Social
 export type Destination = 'all' | 'unknown' | 'soon' | 'pending' | 'errors' | 'full' | 'discarded'
 type Notice = { kind: Exclude<Destination, 'all'>; label: string; action: string; platform?: Platform }
 
+export function noticeKey({ kind, platform, label }: Notice, { changes }: SocialCount) {
+  if (!changes || (kind !== 'soon' && kind !== 'pending' && kind !== 'unknown')) return label
+  const scopes = platform ? [platform] : platforms
+  return label + '/' + scopes.map((p) => changes[p][kind]).join('/')
+}
+
 // Only counters are delivered to the home screen, even if the inbox contains
 // private message text. Dismissing one issue must not hide other categories.
 export function reminders(c: SocialCount) {

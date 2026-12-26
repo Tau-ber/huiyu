@@ -171,10 +171,7 @@ export default function Mailbox({
       }
       const time = Date.now()
       const candidates = resultList(b.letters, filter, visibleDrafts(b.letters, saved, time), time)
-      const start =
-        destination === 'unknown'
-          ? candidates[0]
-          : candidates.find((x) => x.state === 'pending' && !x.expired)
+      const start = destination === 'unknown' ? candidates[0] : candidates.find((x) => pending(x, time))
       if (start) {
         focus(start.id)
         select(start.platform)
@@ -270,7 +267,7 @@ export default function Mailbox({
       urgentFirst: state === 'soon',
     }
     change(choice)
-    const first = resultList(box.letters, choice, drafts, now)[0]
+    const first = resultList(box.letters, choice, drafts, Date.now())[0]
     clean()
     select(p)
     if (first) view(first)

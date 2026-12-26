@@ -19,6 +19,34 @@ export async function setMailTime({ page, app }, at, resume = true) {
   assert.equal(await page.evaluate(() => Date.now()), at)
 }
 
+// Use after an isolated wake when the visible counts may stay unchanged.
+// Wait for delivery, not just for the main process to enqueue a notification.
+export async function wakeAndWait(ctx, at) {
+  const { page } = ctx
+  const baseline = await page.evaluate(async () => (await window.companion.socialBadge()).version)
+  const signal = await page.evaluateHandle((version) => {
+    const received = new Promise((resolve, reject) => {
+      const off = window.companion.onSocial((counts) => {
+        if (counts.version <= version) return
+        off()
+        clearTimeout(timer)
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve(true)))
+      })
+      const timer = setTimeout(() => {
+        off()
+        reject(Error('未收到唤醒更新'))
+      }, 5000)
+    })
+    return { received }
+  }, baseline)
+  try {
+    await setMailTime(ctx, at)
+    await signal.evaluate((s) => s.received)
+  } finally {
+    await signal.dispose()
+  }
+}
+
 export function mailFixture(ctx) {
   const { page, app, q, visible, ipc, click, shot } = ctx
   const root = q('dialog.mail-dial[open]')
@@ -163,15 +191,18 @@ export async function inboxReadGate({ app, page }) {
       const cleanup = gate.next === 'clearResult' || gate.next === 'clearRequest'
       const single = gate.next === 'discardRequest' || gate.next === 'discardResult'
       const reconnect = gate.next === 'reconnectRequest' || gate.next === 'reconnectResult'
-      const target = reconnect
-        ? 'demo'
-        : single
-          ? 'discard'
-          : cleanup
-            ? 'clearDone'
-            : draft
-              ? 'confirm'
-              : 'read'
+      const target =
+        gate.next === 'badge'
+          ? 'badge'
+          : reconnect
+            ? 'demo'
+            : single
+              ? 'discard'
+              : cleanup
+                ? 'clearDone'
+                : draft
+                  ? 'confirm'
+                  : 'read'
       const gated = c.op === target && gate.next
       if (gated) gate.next = null
       if (gated === 'clearRequest' || gated === 'discardRequest' || gated === 'reconnectRequest') {

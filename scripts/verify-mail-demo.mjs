@@ -6,27 +6,29 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { offlineWindow } from './offline-window.mjs'
 import { quietStatus } from './quiet-electron.mjs'
-import { inboxReadGate, setMailTime } from './mail-fixture.mjs'
+import { inboxReadGate, setMailTime, wakeAndWait } from './mail-fixture.mjs'
 import { suggestionFixture } from './suggestion-fixture.mjs'
 import { saveTour } from './mail-demo-report.mjs'
 
 const options = process.argv.slice(2)
 assert.ok(
   new Set(options).size === options.length &&
-    !(options.includes('--expiry') && options.includes('--reconnect')) &&
+    options.filter((x) => ['--expiry', '--reconnect', '--quiet'].includes(x)).length <= 1 &&
     options.every(
       (arg, i) =>
         arg === '--report' ||
+        arg === '--quiet' ||
         arg === '--expiry' ||
         arg === '--reconnect' ||
         (i === 0 && arg === '--packaged'),
     ),
-  '用法 node scripts/verify-mail-demo.mjs [--packaged] [--report] [--reconnect | --expiry]',
+  '用法 node scripts/verify-mail-demo.mjs [--packaged] [--report] [--reconnect | --expiry | --quiet]',
 )
 const report = options.includes('--report')
 const reconnect = options.includes('--reconnect')
 const expiry = options.includes('--expiry')
-const extended = reconnect || expiry
+const quiet = options.includes('--quiet')
+const extended = reconnect || expiry || quiet
 const slides = []
 let subject = '开发版'
 await offlineWindow('mail-demo', async (ctx) => {
@@ -71,7 +73,8 @@ await offlineWindow('mail-demo', async (ctx) => {
     return log
   })
   const clicks = () => inputs.evaluate((list) => [...list])
-  const commands = async () => (await log.ops()).filter((op) => !['read', 'cancel'].includes(op))
+  const commands = async () =>
+    (await log.ops()).filter((op) => !['read', 'cancel'].includes(op) && !(quiet && op === 'badge'))
   const status = page.getByLabel('筛选状态', { exact: true })
   const clear = q('.clear-done')
   const row = (box, text) => box.letters.find((item) => item.text === text)
@@ -156,7 +159,7 @@ await offlineWindow('mail-demo', async (ctx) => {
   }
   console.log(
     '全箱 · 总数 / 待回复 / 待核实 / 已核实 / 已回复' +
-      (expiry ? ' / 已过期' : reconnect ? ' / 已失效' : ''),
+      (expiry || quiet ? ' / 已过期' : reconnect ? ' / 已失效' : ''),
   )
   assert.deepEqual((await inspect()).letters, [])
   const initial = await m.read()
@@ -326,6 +329,7 @@ await offlineWindow('mail-demo', async (ctx) => {
     waiting,
     back,
   )
+  if (quiet) return quietTour()
   if (expiry) return expiryTour()
   if (reconnect) return reconnectTour()
   await close()
@@ -452,6 +456,193 @@ await offlineWindow('mail-demo', async (ctx) => {
     await inputs.dispose()
     await log.restore()
     await quietStatus(app)
+  }
+
+  async function quietTour() {
+    const end = row(uncertain, group).expiresAt
+    const pause = q('dialog[aria-label="提醒与免打扰"]')
+    const task = (platform, name) =>
+      pause.getByRole('group', { name: platform, exact: true }).getByRole('button', { name, exact: true })
+    const bar = q('.mail-notice')
+    const nav = btn('社交消息').locator('small')
+    const incoming = '数字排序好了，还能倒序吗？'
+    const reply = '可以，把减法的顺序反过来。'
+    const before = [5, 3, 1, 0, 1, 0]
+    const after = [5, 2, 1, 0, 1, 1]
+    const home = async (count, label) => {
+      await visible(nav.filter({ hasText: count }))
+      assert.equal(await nav.innerText(), count)
+      if (label) {
+        await visible(bar.filter({ hasText: label }))
+        assert.equal(await bar.locator('span').innerText(), label)
+      } else assert.equal(await bar.count(), 0)
+    }
+    let events = back
+    async function record(title, instruction, result, counts) {
+      const offset = (await page.evaluate(() => Date.now())) - end
+      const badge = await page.evaluate(() => window.companion.socialBadge())
+      assert.deepEqual(
+        [badge.pending, badge.urgent, badge.unknown],
+        [counts[1], Number(offset >= -600000 && offset < 0), 1],
+      )
+      const box = await inspect()
+      assert.deepEqual(row(box, qq), attempt)
+      assert.deepEqual(row(box, tg), row(uncertain, tg))
+      assert.deepEqual(stats(box), stats(uncertain))
+      await slide(title, instruction, result, counts, events, {
+        offset,
+        urgent: badge.urgent,
+        sidebar: await nav.textContent(),
+      })
+    }
+    await setMailTime(ctx, end - 900000)
+    await click('提醒与免打扰')
+    for (const name of ['微信', 'QQ', '全部平台']) {
+      await click(name + '提醒')
+      await click(name === '微信' ? '1 小时' : '15 分钟')
+      await visible(pause.getByRole('status').filter({ hasText: '免打扰至' }))
+    }
+    await record(
+      '给三个范围分别定时',
+      '群聊截止前十五分钟打开提醒。先把微信暂停一小时，再把 QQ 和全部平台各暂停十五分钟。',
+      'QQ 和全局将在群聊到期时一同恢复。微信还要多等四十五分钟。',
+      waiting,
+    )
+    await pause.getByTitle('关闭').click()
+    await click('Telegram Bot')
+    await page.getByLabel('模拟发信人').selectOption({ label: '小禾' })
+    await page.getByLabel('模拟来信').fill(incoming)
+    await click('添加来信')
+    await controls(incoming, 'telegram', '')
+    await draft().fill(reply)
+    await close()
+    await home('免打扰')
+    await record(
+      '静音期间又收到一封',
+      '模拟小禾从 Telegram 追问倒序，写好草稿后关闭收件箱。',
+      '全箱多了一封待回复的信。侧栏只显示免打扰，首页没有提醒条。',
+      before,
+    )
+    await setMailTime(ctx, end - 600000)
+    await click('社交消息')
+    await list(5, 3, 1)
+    await click('提醒与免打扰')
+    await visible(task('QQ', '1 即将到期'))
+    await visible(task('QQ', '1 待核实'))
+    await visible(task('微信', '1 待回复'))
+    await visible(task('Telegram', '1 待回复'))
+    assert.doesNotMatch(await pause.innerText(), /小禾|倒序|图书馆|日语|辛苦/)
+    await record(
+      '手动查看全部待办',
+      '在截止前十分钟模拟唤醒，打开社交消息和提醒面板。',
+      'QQ 有一封临期和一条待核实。微信与 Telegram 各有一封待回复。',
+      before,
+    )
+    await task('QQ', '1 即将到期').click()
+    await controls(group, 'qq', draftGroup)
+    await close()
+    await setMailTime(ctx, end - 1, false)
+    await home('免打扰')
+    await record(
+      '还差一毫秒',
+      '从临期按钮核对图书馆群聊的草稿后退出。将模拟时钟推进到截止前一毫秒。',
+      '侧栏仍然静音，临期信尚可回复。',
+      before,
+    )
+    const baseline = await inspect()
+    await setMailTime(ctx, end, false)
+    const visibleAgain = () => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+    await visibleAgain()
+    // No inspection IPC until the window itself has caught up.
+    await home('1 待回复', '本地模拟 · QQ · 1 条回复待核实')
+    assert.match(await btn('查看全部提醒与免打扰').innerText(), /2 项/)
+    const ended = await inspect()
+    assert.deepEqual(
+      ended.letters,
+      baseline.letters.map((l) => (l.text === group ? { ...l, expired: true } : l)),
+    )
+    await record(
+      '同一刻恢复与到期',
+      '模拟窗口先切回可见。QQ 和全局同时结束免打扰，图书馆群聊正好过期。',
+      '侧栏只计 Telegram 一封待回复。首页先显示 QQ 私聊待核实，微信仍在静音。',
+      after,
+    )
+    await click('去核实')
+    await controls(qq, 'qq')
+    assert.equal(await card.locator('.attempt-text').innerText(), question)
+    await close()
+    await click('隐藏社交提醒')
+    const next = '本地模拟 · Telegram · 1 条来信待回复'
+    await home('1 待回复', next)
+    for (let i = 0; i < 2; i++) {
+      await wakeAndWait(ctx, end)
+      await visibleAgain()
+      await home('1 待回复', next)
+    }
+    assert.match(await btn('查看全部提醒与免打扰').innerText(), /2 项/)
+    await record(
+      '隐藏后连续唤醒',
+      '核对 QQ 日语私聊的尝试文字，退出并隐藏这条提醒。模拟连续唤醒两次。',
+      '待核实记录没有丢失，也没有再次盖住 Telegram。铃铛仍计入隐藏项。',
+      after,
+    )
+    await click('打开收件箱')
+    await list(1, 1, 0)
+    await controls(incoming, 'telegram', reply)
+    await record(
+      '从提醒回到新草稿',
+      '点「打开收件箱」，对照倒序问题与回复框。',
+      '只定位到 Telegram 新信，保留未发送的草稿。原来的排序回复也还在。',
+      after,
+    )
+    await click('提醒与免打扰')
+    await visible(task('QQ', '1 待核实'))
+    assert.equal(await task('QQ', '1 即将到期').count(), 0)
+    await task('微信', '1 待回复').click()
+    await controls(wx, 'weixin', edited)
+    await m.enter()
+    await m.count(3)
+    await m.choice(wx)
+    await select(right, qq, 'qq')
+    await m.root.getByTitle(push, { exact: true }).click()
+    await m.idle()
+    await controls(qq, 'qq')
+    assert.equal(await card.locator('.attempt-text').innerText(), question)
+    events = [...events, right, push]
+    await record(
+      '旋钮打开待核实私聊',
+      '在提醒面板手动打开仍静音的微信。再用旋钮顺时针一格，按下打开 QQ。',
+      '只有三项可选。实际打开日语私聊，原来的尝试文字仍在。过期群聊没有进入旋钮列表。',
+      after,
+    )
+    await m.enter()
+    await select(left, wx, 'weixin')
+    await open(wx, 'weixin', edited)
+    events = [...events, left, push]
+    await status.selectOption('draft')
+    await list(2, 2, 0)
+    await controls(wx, 'weixin', edited)
+    await record(
+      '反向转回微信',
+      '逆时针一格并按下，再筛选「有草稿」。',
+      '只剩微信第二版和 Telegram 新稿。微信静音期间也可以主动查看和编辑。',
+      after,
+    )
+    await close()
+    await setMailTime(ctx, end + 2700000)
+    await home('2 待回复', '1 条回复待核实')
+    await record(
+      '微信单独恢复',
+      '模拟时钟推进到群聊截止后四十五分钟，微信的一小时免打扰结束。',
+      '侧栏重新计入两封待回复。全箱五封信，QQ 群聊已过期，私聊仍待核实，没有补发。',
+      after,
+    )
+    await click('社交消息')
+    await list(5, 2, 2)
+    const final = await inspect()
+    assert.deepEqual(final.letters, ended.letters)
+    assert.deepEqual(final.links, ended.links)
+    await finish(final, events, ['example'])
   }
 
   async function expiryTour() {
@@ -855,11 +1046,13 @@ await offlineWindow('mail-demo', async (ctx) => {
     await finish(fresh, done, ['demoDrop', 'reviewReply', 'demo'])
   }
 })
-if (report) saveTour(slides, subject, { reconnect, expiry })
+if (report) saveTour(slides, subject, { reconnect, expiry, quiet })
 console.log(
-  expiry
-    ? '通过 · 同箱三次到期，旧确认和未采用改写退出，旋钮连按未开邻信，微信、待核实、已回复和桌面输入保留'
-    : reconnect
-      ? '通过 · 断线后取消不清信，核实后重新确认，仅替换两封 QQ。新旧同文不串稿，其他平台及桌面输入完整，旋钮七格按六次，无补发'
-      : '通过 · 单窗口四封同名来信，旋钮转四格按三次。一次无回执、一次人工核实、只清一封，未重发，三封记录与三份草稿完整',
+  quiet
+    ? '通过 · 静音中收信，双计时与群聊截止同刻，隐藏后重复唤醒、实际打开对象和两份有效草稿一致，无补发'
+    : expiry
+      ? '通过 · 同箱三次到期，旧确认和未采用改写退出，旋钮连按未开邻信，微信、待核实、已回复和桌面输入保留'
+      : reconnect
+        ? '通过 · 断线后取消不清信，核实后重新确认，仅替换两封 QQ。新旧同文不串稿，其他平台及桌面输入完整，旋钮七格按六次，无补发'
+        : '通过 · 单窗口四封同名来信，旋钮转四格按三次。一次无回执、一次人工核实、只清一封，未重发，三封记录与三份草稿完整',
 )

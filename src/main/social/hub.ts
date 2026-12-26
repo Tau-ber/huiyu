@@ -24,6 +24,7 @@ import {
   type SocialCount,
   type SocialResult,
 } from '../../shared/social'
+import { reminderChanges } from './updates'
 import { canClear } from '../../shared/inbox'
 import { ReplyExpired, type BotCredential, type BotHooks, type Connector, type Incoming } from './types'
 
@@ -87,6 +88,8 @@ export class SocialHub {
   private readonly salt = randomBytes(32)
   private attempts = new Set<string>()
   private replayed = 0
+  private readonly changes = reminderChanges()
+  private urgentSince = -Infinity
   private deadline = Infinity
   private expiryTimer?: ReturnType<typeof setTimeout>
   private closed = false
@@ -129,15 +132,19 @@ export class SocialHub {
   }
   private checkTime(now = Date.now()) {
     // Recheck wall time after sleep/resume even if the timer has not fired.
-    if (now >= this.deadline) this.change(now)
+    if (now >= this.deadline || now < this.urgentSince) this.change(now)
   }
   private scheduleExpiry(now: number) {
     let next = Infinity
+    // Crossing back out of the urgent window also invalidates cached counts.
+    // An expired letter stays expired on clock rollback.
+    this.urgentSince = -Infinity
     for (const { view, task } of this.rows.values()) {
       if (view.expiresAt === undefined || view.expired || view.state !== 'pending') continue
       if (view.expiresAt > now) {
         // Schedule one alert at the start of the urgent window, then expiry.
         const alert = view.expiresAt - urgentWindow
+        if (view.platform === 'qq' && alert <= now) this.urgentSince = Math.max(this.urgentSince, alert)
         next = Math.min(next, view.platform === 'qq' && alert > now ? alert : view.expiresAt)
         continue
       }
@@ -174,16 +181,18 @@ export class SocialHub {
     return this.counts(now)
   }
   private counts(now: number) {
-    return socialCount(
+    const letters = Array.from(this.rows.values(), (r) => r.view)
+    const counts = socialCount(
       {
         version: this.version,
-        letters: Array.from(this.rows.values(), (r) => r.view),
+        letters,
         links: Array.from(this.links.values(), (l) => l.view),
         discarded: this.discarded,
         discardedByPlatform: this.discardedByPlatform,
       },
       now,
     )
+    return { ...counts, changes: this.changes(letters, now, this.version) }
   }
   private remove(id: string) {
     this.rows.get(id)?.task?.abort()

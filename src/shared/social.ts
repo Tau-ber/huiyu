@@ -120,7 +120,9 @@ export type PlatformCount = {
   online: number
   demo: number
 }
+export type ReminderChanges = Record<Platform, Record<'soon' | 'pending' | 'unknown', number>>
 export type SocialCount = {
+  changes?: ReminderChanges
   pending: number
   online: number
   demo: number

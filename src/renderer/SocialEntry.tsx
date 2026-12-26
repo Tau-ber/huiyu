@@ -20,6 +20,7 @@ import {
   quietLabel,
   quietUntil,
   homeReminders,
+  noticeKey,
   unmuted,
   type Destination,
 } from '../shared/reminder'
@@ -62,21 +63,57 @@ export function SocialEntry({
   const [settings, manage] = useState<'home' | 'inbox'>()
   const [times, mute] = useState(unmuted)
   const { active, count, paused, partial } = useMemo(() => homeReminders(totals, times), [totals, times])
-  const notice = active.find((item) => !dismissed.includes(item.label))
+  const notices = useMemo(
+    () => active.map((item) => ({ ...item, key: noticeKey(item, totals) })),
+    [active, totals],
+  )
+  const notice = notices.find((item) => !dismissed.includes(item.key))
   useEffect(() => {
     if (nextDelay(times, Date.now()) === null) return
     let timer = 0
+    let disposed = false
+    let reading = false
+    let again = false
     const check = () => {
       window.clearTimeout(timer)
+      if (reading) {
+        again = true
+        return
+      }
       const now = Date.now()
       const delay = nextDelay(times, now)
-      if (delay === 0) mute((value) => due(value, now))
-      else if (delay !== null) timer = window.setTimeout(check, delay)
+      if (delay !== 0) {
+        if (delay !== null) timer = window.setTimeout(check, delay)
+        return
+      }
+      // A visible window may beat the resume event and its delayed push.
+      // Keep the old mute in place until we can render the fresh badge with it.
+      reading = true
+      void window.companion
+        .socialBadge()
+        .then((fresh) => {
+          if (disposed) return
+          reading = false
+          const at = Date.now()
+          if (again || at < now || fresh.version < totals.version) {
+            again = false
+            timer = window.setTimeout(check, 100)
+            return
+          }
+          update((previous) => (fresh.version >= previous.version ? fresh : previous))
+          mute((previous) => (previous === times ? due(previous, now) : previous))
+        })
+        .catch(() => {
+          if (disposed) return
+          reading = false
+          timer = window.setTimeout(check, 1000)
+        })
     }
     check()
     window.addEventListener('focus', check)
     document.addEventListener('visibilitychange', check)
     return () => {
+      disposed = true
       window.clearTimeout(timer)
       window.removeEventListener('focus', check)
       document.removeEventListener('visibilitychange', check)
@@ -84,11 +121,11 @@ export function SocialEntry({
   }, [times, totals.version])
   useEffect(() => {
     dismiss((previous) =>
-      previous.every((label) => active.some((item) => item.label === label))
+      previous.every((key) => notices.some((item) => item.key === key))
         ? previous
-        : previous.filter((label) => active.some((item) => item.label === label)),
+        : previous.filter((key) => notices.some((item) => item.key === key)),
     )
-  }, [active])
+  }, [notices])
   useEffect(() => {
     const updateIfNew = (n: SocialCount) => update((prev) => (n.version >= prev.version ? n : prev))
     const off = window.companion.onSocial(updateIfNew)
@@ -157,7 +194,7 @@ export function SocialEntry({
             <button
               title="隐藏这条提醒，待办变化后再提示"
               aria-label="隐藏社交提醒"
-              onClick={() => dismiss((previous) => [...previous, notice.label])}
+              onClick={() => dismiss((previous) => [...previous, notice.key])}
             >
               <X />
             </button>
@@ -180,8 +217,8 @@ export function SocialEntry({
                   dismiss([])
                   const now = Date.now()
                   mute((previous) => ({
-                    ...due(previous, now),
-                    [scope]: period === null ? null : quietUntil(period, now),
+                    ...previous,
+                    [scope]: period === null ? now : quietUntil(period, now),
                   }))
                 },
               }}

@@ -3,8 +3,14 @@
 import { mkdtempSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 
-export function saveTour(slides, subject, { reconnect, expiry }) {
-  const heading = expiry ? '四封信 · 唤醒后再核对' : reconnect ? '四封信 · 断线再连接' : '同名的四封信'
+export function saveTour(slides, subject, { reconnect, expiry, quiet }) {
+  const heading = quiet
+    ? '静音结束时的五封信'
+    : expiry
+      ? '四封信 · 唤醒后再核对'
+      : reconnect
+        ? '四封信 · 断线再连接'
+        : '同名的四封信'
   const folder = mkdtempSync(resolve(import.meta.dirname, '../.tmp/mail-tour-'))
   const trace = slides.map(({ image, ...step }) => step)
   writeFileSync(join(folder, 'steps.json'), JSON.stringify({ subject, steps: trace }, null, 2) + '\n')
@@ -88,7 +94,7 @@ const frames=JSON.parse(get('frames').textContent)
 const zoom=document.querySelector('dialog')
 let current=0
 const num=n=>String(n).padStart(2,'0')
-const counts=['总数','待回复','待核实','已核实','已回复','${expiry ? '已过期' : '已失效'}'].slice(0,frames[0].counts.length).map(label=>{
+const counts=['总数','待回复','待核实','已核实','已回复','${expiry || quiet ? '已过期' : '已失效'}'].slice(0,frames[0].counts.length).map(label=>{
   const item=document.createElement('div'),term=document.createElement('dt'),value=document.createElement('dd')
   term.textContent=label
   item.append(term,value)
@@ -111,7 +117,7 @@ function show(i){
     const distance=Math.abs(offset)
     const value=distance===600001?'10 分钟零 1 毫秒':distance%60000===0?distance/60000+' 分钟':distance%1000===0?distance/1000+' 秒':distance+' 毫秒'
     const label=offset===0?'恰好到期':(offset<0?'到期前 ':'到期后 ')+value
-    get('clock').textContent='模拟时钟 · '+label+' · 临期 '+urgent+' 封'
+    get('clock').textContent='模拟时钟 · '+label+' · 临期 '+urgent+' 封'+(step.clock.sidebar?' · 侧栏 '+step.clock.sidebar:'')
   }
   get('input').textContent='累计旋转 '+step.turns+' 格 · 按下 '+step.presses+' 次'
   get('shot').alt=step.title+' · '+step.result
