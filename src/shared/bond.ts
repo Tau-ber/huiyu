@@ -9,6 +9,7 @@ export type MemoryExtra = {
   pinned: boolean
   updated: number
   origin: string
+  importBatch?: import('./notes').Batch
   source?: {
     line: string
     room: string

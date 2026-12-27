@@ -5,6 +5,7 @@ import type { Phrase, PhraseCommand } from './phrases'
 import type { ResumeBook, ResumeCommand } from './resume'
 import type { PriorFact } from './changes'
 import type { Topic, UseDetail } from './follow'
+import { noteOrigin, notePrefix, type NoteCommand, type NoteCheck } from './notes'
 import { recallPlan, type BondState, type BondCommand, type MemoryExtra } from './bond'
 import type { ArchiveCommand, Appearance, ArchivePreview } from './archive'
 import type { Card } from './personas'
@@ -104,6 +105,7 @@ export type ServiceForm = {
   changeAddress?: boolean
 }
 export type Command =
+  | NoteCommand
   | LayoutCommand
   | LayoutFileCommand
   | ResumeCommand
@@ -174,6 +176,7 @@ export type Review = {
   text: string
 }
 export type Result = {
+  noteChecks?: NoteCheck[]
   layouts?: LayoutBook
   layoutPreview?: LayoutPreview
   layoutCount?: number
@@ -249,7 +252,16 @@ function assemble(base: string, preference: string, memories: Memory[]) {
   return (
     base +
     preference +
-    (memories.length ? '\n用户确认的长期记忆：\n' + memories.map((m) => '- ' + m.text).join('\n') : '')
+    (memories.length
+      ? '\n用户确认的长期记忆：\n' +
+        memories
+          .map((m) =>
+            noteOrigin(m.origin)
+              ? notePrefix + JSON.stringify(m.text).replaceAll('：', '\\uff1a')
+              : '- ' + m.text,
+          )
+          .join('\n')
+      : '')
   )
 }
 

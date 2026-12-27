@@ -15,6 +15,7 @@ import { layouts, setLayout } from './layouts'
 import { readUse, recordUse } from './receipts'
 import { phrases } from './phrases'
 import { resume } from './resume'
+import { importNotes } from './note-import'
 import { modifyBond, saveMemory, deleteMemory } from './bond'
 import { branch, branchPosition, previous, jump, search, page, seek } from './timeline'
 import { listModels, validModel } from './models'
@@ -102,6 +103,10 @@ export class Engine {
   }
   async run(c: Command): Promise<Result> {
     try {
+      if (c.op === 'checkNotes' || c.op === 'importNotes' || c.op === 'undoNotes') {
+        const result = importNotes(this.store, c)
+        return { state: this.state(), ...result }
+      }
       if (c.op === 'send') return this.send(c)
       if (c.op === 'layouts') {
         const book = layouts(this.store, c)

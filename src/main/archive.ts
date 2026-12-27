@@ -17,6 +17,7 @@ import { validatePhraseField } from './phrases'
 import { validateCard, type Card } from '../shared/personas'
 import { categories, guessCategory, validateSettings, type BondSettings } from '../shared/bond'
 import { readSettings, writeSettings } from './recall-settings'
+import { noteOrigin } from '../shared/notes'
 import { memoryHash } from './bond'
 
 const MiB = 1024 * 1024
@@ -232,7 +233,9 @@ function validateBackup(input: unknown, encrypted: boolean, native?: ImageAPI): 
   const messagesInput = list(input.messages, 200_000)
   const memories = list(input.memories, 20_000).map((m) => {
     record(m)
-    ensure(m.origin === '手动' || m.origin === '建议')
+    ensure(
+      m.origin === '手动' || m.origin === '建议' || (noteOrigin(m.origin) && m.sourceLine === undefined),
+    )
     return {
       text: str(m.text, 2000),
       enabled: bool(m.enabled),

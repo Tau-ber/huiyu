@@ -1,3 +1,4 @@
+import { NoteImport } from './NoteImport'
 import { Trial } from './Trial'
 import { FollowSetting } from './TurnInfo'
 import { useMemo, useState } from 'react'
@@ -292,10 +293,13 @@ export function BondPanel({
                   ? '已暂停带入和候选提取，原会话仍保留。'
                   : '「' + owner.name + '」的陪伴与编程模式共享这些记忆。'}
               </small>
-              <button className="outline" onClick={() => setDraft(fresh('', filter))}>
-                <Plus />
-                添加记忆
-              </button>
+              <div className="row note-tools">
+                <button className="outline" onClick={() => setDraft(fresh('', filter))}>
+                  <Plus />
+                  添加记忆
+                </button>
+                <NoteImport key={person} />
+              </div>
               {memories.length > 0 && (
                 <div className="row">
                   <input
@@ -352,7 +356,8 @@ export function BondPanel({
                         }}
                       />
                       <small className="grow">
-                        {m.category} · {m.origin === '建议' ? '已确认' : '手动'} · {date(m.updated)}
+                        {m.category} · {m.origin === '建议' ? '已确认' : (m.origin ?? '手动')} ·{' '}
+                        {date(m.updated)}
                       </small>
                       <button
                         aria-pressed={!!m.pinned}

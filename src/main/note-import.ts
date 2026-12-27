@@ -1,0 +1,108 @@
+import { randomUUID } from 'node:crypto'
+import { maxNotes, noteProblem, sources, validDay, type NoteCommand, type NoteCheck } from '../shared/notes'
+import { guessCategory } from '../shared/bond'
+import { conflicts } from '../shared/changes'
+import { getMemories, memoryHash } from './bond'
+import { check, type Store } from './store'
+
+// Deliberately separate from chat suggestions. Undo never suppresses a future
+// suggestion, deletes a source message or disables a previous memory.
+export function importNotes(s: Store, c: NoteCommand) {
+  const { person } = s.profile
+  check(c.person === person, '角色已切换，请重新选择笔记。')
+  if (c.op === 'undoNotes') {
+    const batch = c.batch
+    check(typeof batch === 'string' && batch.length === 36)
+    return s.transaction(
+      () => {
+        const removed = s.run(
+          `DELETE FROM memories WHERE person=? AND id IN
+        (SELECT id FROM note_imports WHERE batch=? AND changed=0)`,
+          person,
+          batch,
+        ).changes
+        check(removed, '没有可撤销的原始条目。')
+        return { message: '已撤销 ' + removed + ' 条，改动过的记忆已保留。' }
+      },
+      { saveSettings: false },
+    )
+  }
+  const { source, notes } = c
+  check(
+    sources.includes(source) && Array.isArray(notes) && notes.length > 0 && notes.length <= maxNotes,
+    '请检查笔记来源和数量。',
+  )
+  function review() {
+    const saved = getMemories(s)
+    const seen = new Set(saved.map((m) => memoryHash(m.text)))
+    for (const { hash } of s.all<{ hash: string }>(
+      `SELECT i.original AS hash FROM note_imports i
+       JOIN memories m ON i.id=m.id WHERE m.person=?`,
+      person,
+    ))
+      seen.add(hash)
+    const local = s.db.prepare(`SELECT 1 FROM bond_ignored WHERE person=? AND hash=?
+      UNION ALL SELECT 1 FROM bond_candidates WHERE person=? AND hash=? LIMIT 1`)
+    const preview: NoteCheck[] = []
+    const batch = new Set<string>()
+    const candidates = saved.filter((m) => m.enabled && ['称呼', '喜好'].includes(m.category ?? ''))
+    for (const item of notes) {
+      check(
+        item &&
+          typeof item.text === 'string' &&
+          typeof item.original === 'string' &&
+          typeof item.day === 'string',
+      )
+      check(!item.day || validDay(item.day), '日期无效。')
+      const text = item.text.trim(),
+        category = guessCategory(text)
+      let blocked = noteProblem(item.original) || noteProblem(item.text)
+      if (blocked) {
+        preview.push({ blocked })
+        continue
+      }
+      const keys = [memoryHash(text), memoryHash(item.original)]
+      for (const key of keys) {
+        if (seen.has(key)) blocked = '已经保存'
+        else if (batch.has(key)) blocked = '本批重复'
+        else if (local.get(person, key, person, key)) blocked = '已有候选或曾被忽略'
+        if (blocked) break
+      }
+      if (blocked) {
+        preview.push({ blocked })
+        continue
+      }
+      for (const key of keys) batch.add(key)
+      const conflict = conflicts({ text, category }, candidates)[0]?.text
+      if (category === '称呼' || category === '喜好')
+        candidates.push({ id: '', enabled: true, text, category })
+      preview.push(conflict ? { conflict } : {})
+    }
+    return { preview, total: saved.length }
+  }
+  if (c.op === 'checkNotes') return { noteChecks: review().preview }
+  check(c.op === 'importNotes')
+  return s.transaction(
+    () => {
+      const { preview, total } = review()
+      check(!preview.some((x) => x.blocked), '笔记有重复或内容已变化，请重新核对。')
+      check(total + notes.length <= 20000, '导入后将超出角色记忆容量。')
+      const batch = randomUUID(),
+        at = Date.now()
+      const add = s.db.prepare('INSERT INTO memories(id,person,text,enabled) VALUES(?,?,?,0)')
+      const meta = s.db.prepare(
+        'INSERT INTO memory_meta(id,category,pinned,updated,origin) VALUES(?,?,0,?,?)',
+      )
+      const track = s.db.prepare('INSERT INTO note_imports(id,batch,at,original) VALUES(?,?,?,?)')
+      for (const n of notes) {
+        const id = randomUUID(),
+          text = n.text.trim()
+        add.run(id, person, text)
+        meta.run(id, guessCategory(text), at, source + (n.day ? ' · ' + n.day : ''))
+        track.run(id, batch, at, memoryHash(n.original))
+      }
+      return { message: '已导入 ' + notes.length + ' 条，默认停用。' }
+    },
+    { saveSettings: false },
+  )
+}

@@ -286,3 +286,170 @@ test('真实本机 HTTP 请求与选择性召回预览一致；切换服务开�
     }
   }
 })
+
+const note = (text: string, original = text) => ({ text, original, day: '2026-06-18' })
+test('预览按当前角色查重，跳过已有候选与已忽略项，换角色后拒绝原确认', async (t) => {
+  const h = fixture(t),
+    { run, state, pair } = h
+  const person = state().person
+  await run({ op: 'memory', text: '叫我 青禾', enabled: false })
+  await h.add('我喜欢乌龙茶')
+  pair('我想学日语')
+  pair('我喜欢草莓')
+  const ignored = state().bond.candidates.find((x) => x.text.includes('草莓'))!
+  await run({ op: 'bond', person, action: 'dismiss', id: ignored.id })
+  const before = state(),
+    source = 'Codex' as const
+  const notes = ['我叫青禾！', '我想学日语', '我喜欢草莓', '我讨厌乌龙茶', '每周学习', '每周 学习。'].map(
+    (v) => note(v),
+  )
+  const result = await run({ op: 'checkNotes', person, source, notes })
+  assert.deepEqual(result.noteChecks, [
+    { blocked: '已经保存' },
+    { blocked: '已有候选或曾被忽略' },
+    { blocked: '已有候选或曾被忽略' },
+    { conflict: '我喜欢乌龙茶' },
+    {},
+    { blocked: '本批重复' },
+  ])
+  assert.deepEqual(result.state.memories, before.memories)
+  assert.deepEqual(result.state.bond, before.bond)
+  assert.deepEqual(h.store.all('SELECT * FROM note_imports'), [])
+  await run({ op: 'person', id: before.people[1].id })
+  assert.ok((await h.engine.run({ op: 'importNotes', person, source, notes: [notes[4]] })).error)
+  assert.equal(state().memories.length, 0)
+  await run({ op: 'person', id: person })
+  assert.deepEqual(state().memories, before.memories)
+})
+
+test('导入在事务内复查，失效或第二行写入失败时不留下半批记忆', async (t) => {
+  const h = fixture(t)
+  const c = {
+    op: 'importNotes',
+    person: h.state().person,
+    source: 'OpenClaw',
+    notes: [note('第一条'), note('第二条')],
+  } as const
+  const submit = (notes = [...c.notes]) => h.engine.run({ ...c, notes })
+  h.store.db.exec(
+    "CREATE TRIGGER stop_import BEFORE INSERT ON memories WHEN NEW.text='第二条' BEGIN SELECT RAISE(ABORT,'模拟中断'); END;",
+  )
+  assert.match((await submit()).error!, /模拟中断/)
+  for (const table of ['memories', 'memory_meta', 'note_imports'])
+    assert.deepEqual(h.store.all('SELECT * FROM ' + table), [])
+  h.store.db.exec('DROP TRIGGER stop_import')
+  for (const bad of [
+    note('  '),
+    note('两行\n- 插入'),
+    note('a'.repeat(2001)),
+    { ...note('日期'), day: '2026-02-30' },
+  ])
+    assert.ok((await submit([c.notes[0], bad])).error)
+  assert.equal(h.state().memories.length, 0)
+  await h.run({ ...c, op: 'checkNotes', notes: [...c.notes] })
+  await h.add('第二条')
+  assert.ok((await submit()).error)
+  assert.deepEqual(
+    h.state().memories.map((m) => m.text),
+    ['第二条'],
+  )
+  assert.deepEqual(h.store.all('SELECT * FROM note_imports'), [])
+})
+
+test('原文和改稿都去重，重启后按角色与批次撤销，不影响原有及改过又改回的记忆', async (t) => {
+  const h = fixture(t),
+    { run, state } = h
+  const person = state().person,
+    source = 'Claude Code' as const
+  await h.add('旧记忆')
+  const notes = [note('新稿', '初稿'), note('切换'), note('置顶'), note('分类'), note('保留'), note('撤销')]
+  const c = { op: 'importNotes' as const, source, person, notes }
+  await run(c)
+  const [prior, edited, toggled, pinned, recategorized, kept] = state().memories
+  const batch = edited.importBatch!.id
+  assert.ok(
+    state()
+      .memories.slice(1)
+      .every(
+        (m) =>
+          !m.enabled && !m.pinned && m.origin === 'Claude Code · 2026-06-18' && m.importBatch?.id === batch,
+      ),
+  )
+  for (const text of ['初稿', '新稿', '切换'])
+    assert.ok((await h.engine.run({ ...c, notes: [note(text)] })).error)
+  await run({ ...c, notes: [note('第二批')] })
+  for (const text of ['第二稿', '新稿']) await run({ op: 'memory', ...edited, person, text })
+  for (const enabled of [true, false]) await run({ op: 'memory', ...toggled, person, enabled })
+  await run({ op: 'memory', ...pinned, person, pinned: true })
+  await run({ op: 'memory', ...recategorized, person, category: '目标' })
+  await run({ op: 'memory', ...kept, person, text: '保留修改' })
+  h.restart()
+  const undo = { op: 'undoNotes' as const, person, batch }
+  const other = state().people[1].id
+  await run({ op: 'person', id: other })
+  assert.ok((await h.engine.run(undo)).error)
+  assert.ok((await h.engine.run({ ...undo, person: other })).error)
+  await run({ op: 'person', id: person })
+  const before = state().memories
+  assert.equal(before.length, 8)
+  await run(undo)
+  assert.deepEqual(
+    state().memories,
+    before.filter((m) => m.text !== '撤销'),
+  )
+  assert.deepEqual(state().memories[0], prior)
+  assert.ok((await h.engine.run(undo)).error)
+  assert.deepEqual(h.store.all('PRAGMA foreign_key_check'), [])
+  await run({ ...c, notes: [note('撤销')] })
+  assert.notEqual(state().memories.at(-1)!.importBatch!.id, batch)
+})
+
+test('隔离 HTTP 服务核对导入项停用、显式启用、暂停、会话关闭和切换角色后的实际请求', async (t) => {
+  const { state, run } = fixture(t)
+  const requests: MockRequest[] = []
+  const server = createMockServer((body) => requests.push(body))
+  server.listen(0, '127.0.0.1')
+  await once(server, 'listening')
+  t.after(() => {
+    server.close()
+    server.closeAllConnections()
+  })
+  const addr = server.address()
+  assert.ok(addr && typeof addr !== 'string')
+  const person = state().person
+  await run({
+    op: 'saveService',
+    form: { name: 'mock', model: 'mock-chat', baseUrl: 'http://127.0.0.1:' + addr.port + '/v1' },
+  })
+  await run({ op: 'limit', limit: 0 })
+  await run({ op: 'importNotes', source: 'Codex', person, notes: [note('我喜欢桔梗'), note('我喜欢紫藤')] })
+  const original = state().memories[0]
+  async function verify(included: boolean) {
+    const { service, room } = state()
+    const cmd = { op: 'send', service, room, text: '你好', inspect: true } as const
+    const { review } = await run(cmd)
+    assert.ok(review)
+    assert.equal(review.system, context(state()).system)
+    const count = requests.length
+    await run({ ...cmd, consent: { token: review.token, choice: 'include' } })
+    for (let i = 0; i < 500 && state().lines.at(-1)?.status === 'stream'; i++) await wait(10)
+    assert.equal(requests.length, count + 1)
+    const sent = requests.at(-1)!.messages
+    assert.equal(sent[0].content, review.system)
+    assert.equal(sent[0].content.includes('桔梗'), included)
+    if (included) assert.match(sent[0].content, /导入资料.*"我喜欢桔梗"/)
+    assert.doesNotMatch(JSON.stringify(sent), /Codex|2026-06-18|紫藤|importBatch/)
+  }
+  await verify(false)
+  await run({ op: 'memory', person, ...original, enabled: true })
+  await verify(true)
+  await run({ op: 'pause', value: true })
+  await verify(false)
+  await run({ op: 'pause', value: false })
+  await run({ op: 'allowMemory', value: false })
+  await verify(false)
+  await run({ op: 'mode', mode: '编程' })
+  await verify(true)
+  await run({ op: 'person', id: state().people[1].id })
+  await verify(false)
+})

@@ -1,6 +1,7 @@
 // The offline sample has no database, network, clock or session state. Never
 // treat a character's examples or an assistant's earlier answer as user facts.
 import type { Message } from '../main/transport'
+import { notePrefix } from './notes'
 import { dailyAnswer } from './daily'
 
 function profile(messages: Message[]) {
@@ -12,10 +13,16 @@ function profile(messages: Message[]) {
   const head = at < 0 ? system : system.slice(0, at)
   const tail = at < 0 ? system : system.slice(at + boundary.length)
   const [options, facts = ''] = tail.split('用户确认的长期记忆：', 2)
-  const memory = facts
-    .split('\n')
-    .filter((s) => s.startsWith('- '))
-    .map((s) => s.slice(2).trim())
+  const memory = facts.split('\n').flatMap((s): string[] => {
+    if (s.startsWith('- ')) return [s.slice(2).trim()]
+    if (!s.startsWith(notePrefix)) return []
+    try {
+      const value = JSON.parse(s.slice(notePrefix.length))
+      return typeof value === 'string' ? [value] : []
+    } catch {
+      return []
+    }
+  })
   const preferences = options.match(/^相处偏好：(.+)$/m)?.[1] ?? ''
   return {
     character,
