@@ -61,12 +61,34 @@ export function acceptsNote(source: NoteSource, name: string) {
   )
 }
 
+// Match whole section names only. A hobby or preference can mention rules too.
+function ruleHeading(heading: string) {
+  const title = heading
+    .replace(/<!--.*?(?:-->|$)/gs, '')
+    .trim()
+    .replace(/[ \t]+/g, ' ')
+    .replace(/ #+$/, '')
+    .replace(/^\d{4}-\d\d-\d\d(?: |[：:] ?)/, '')
+    .replace(/^(\*\*|__)(.+)\1[：:]?$/, '$2')
+    .replace(/[：:]$/, '')
+    .trim()
+  return (
+    /^(?:工作|项目|助手|系统|行为|回复|回答|输出|格式|排版|写作)?(?:规则|指令|规范)$/.test(title) ||
+    /^(?:系统提示词|表格细则|回复格式|输出格式|排版要求)$/.test(title) ||
+    /^system prompt$/i.test(title) ||
+    /^(?:(?:work|working|project|assistant|agent|system|response|output|formatting) )?(?:rules|instructions)$/i.test(
+      title,
+    )
+  )
+}
+
 // No Markdown rendering, path resolution, includes, or lookup outside this selection.
 export function parseNotes(source: NoteSource, files: { name: string; body: string }[]) {
   if (!sources.includes(source) || !files.length || files.length > 20)
     throw Error('一次请选择 1 至 20 份笔记。')
   const notes: (Note & { file: string; fileIndex: number; line: number })[] = []
   let skipped = 0
+  let ruleLines = 0
   for (const [fileIndex, { name, body }] of files.entries()) {
     if (!acceptsNote(source, name)) throw Error('请选择对应来源的记忆笔记，不支持规则文件。')
     if (body.includes('\0')) throw Error('请选择 UTF-8 文本笔记。')
@@ -87,6 +109,7 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
     }
     // Level zero is the file fallback. Only dated ancestors need a stack entry.
     const dates = [{ level: 0, day: fileDay }]
+    let ruleLevel = 0
     let fence = '',
       comment = false
     for (let index = start; index < lines.length; index++) {
@@ -103,7 +126,10 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
       if (heading) {
         const level = heading[1].length
         while (dates.at(-1)!.level >= level) dates.pop()
-        const day = raw.slice(heading[0].length).match(/^(\d{4}-\d\d-\d\d)\b/)?.[1]
+        const title = raw.slice(heading[0].length)
+        // Keep the outermost rule level even when a child is another rule or a date.
+        if (!ruleLevel || level <= ruleLevel) ruleLevel = ruleHeading(title) ? level : 0
+        const day = title.match(/^(\d{4}-\d\d-\d\d)\b/)?.[1]
         if (day && validDay(day)) dates.push({ level, day })
       }
       if (comment || line.includes('<!--')) {
@@ -116,6 +142,10 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
         continue
       }
       if (line.startsWith('#')) continue
+      if (ruleLevel) {
+        ruleLines++
+        continue
+      }
       const text = line.replace(/^(?:[-*+]|\d+[.)])\s+/, '').trim()
       if (
         /^(?:[>|#@]|[-*_]{3,}$|\[[^\]]*\](?::|\[)|[$%]\s|(?:user|tool)\s*:)/i.test(text) ||
@@ -128,5 +158,5 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
       notes.push({ file: name, fileIndex, line: index + 1, day: dates.at(-1)!.day, original: text, text })
     }
   }
-  return { notes, skipped }
+  return { notes, skipped, ruleLines }
 }

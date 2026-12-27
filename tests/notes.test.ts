@@ -39,6 +39,127 @@ test('只解析选中的正文，不加载索引链接、注释、代码或规�
   }
 })
 
+for (const source of sources) {
+  test(source + ' 排除规则与所有子节，同级恢复用户事实，日期和原行号不变', () => {
+    const body = [
+      '# 2026-06-18',
+      '## 用户偏好',
+      '- 我喜欢喝茶',
+      '## 工作规则',
+      '- 回答时先给结论',
+      '### 表格细则',
+      '- 表头统一居中',
+      '## 生活记录',
+      '- 我在学习围棋',
+    ].join('\r\n')
+    const { notes, ruleLines, skipped } = parseNotes(source, [{ name: 'MEMORY.md', body }])
+    assert.equal(ruleLines, 2)
+    assert.equal(skipped, 0)
+    assert.deepEqual(
+      notes.map((n) => [n.text, n.line, n.day]),
+      [
+        ['我喜欢喝茶', 3, '2026-06-18'],
+        ['我在学习围棋', 9, '2026-06-18'],
+      ],
+    )
+  })
+}
+
+test('最外层规则跨过嵌套标题、围栏和注释，换文件后重置', () => {
+  const body = [
+    '# 2026-06-18',
+    '   ##\t工作规则： ## <!-- 说明 -->',
+    '只写摘要',
+    '### 2026-06-19',
+    '#### Instructions',
+    '只写一段',
+    '### 用户偏好',
+    '仍属于规则',
+    '~~~md',
+    '# 归档',
+    '~~~',
+    '<!--',
+    '## 结束',
+    '-->',
+    '    # 代码',
+    '仍在原章节',
+    '## 2026-06-20 Work Rules',
+    '不输出表格',
+    '## 工作偏好',
+    '我喜欢在早上工作',
+    '## **助手指令**',
+    '只输出表格',
+    '# 归档',
+    '学习旅行摄影',
+    '# Rules',
+    '先列结论',
+  ].join('\n')
+  const { notes, ruleLines } = parseNotes('OpenClaw', [
+    { name: '2026-06-02.md', body },
+    { name: 'MEMORY.md', body: '周末读书' },
+  ])
+  assert.equal(ruleLines, 7)
+  assert.deepEqual(
+    notes.map((n) => [n.fileIndex, n.line, n.day, n.text]),
+    [
+      [0, 20, '2026-06-18', '我喜欢在早上工作'],
+      [0, 24, '2026-06-02', '学习旅行摄影'],
+      [1, 1, '', '周末读书'],
+    ],
+  )
+})
+
+test('只看明确的章节名，保留提到规则、工作和排版的偏好', () => {
+  const texts = ['我喜欢研究围棋规则', '我的工作规则很灵活', '我偏好表头居中', '我喜欢分点回答']
+  const labels = ['游戏规则与爱好', '工作', '排版偏好', 'Rules of chess']
+  const body = labels.flatMap((label, i) => ['## ' + label, '- ' + texts[i]])
+  const result = parseNotes('Claude Code', [
+    { name: 'MEMORY.md', body: ['~~~', '# 规则', '~~~', '<!--', '# 工作规则', '-->', ...body].join('\n') },
+  ])
+  assert.equal(result.ruleLines, 0)
+  assert.deepEqual(
+    result.notes.map((n) => n.text),
+    texts,
+  )
+})
+
+test('按去掉注释后的完整标题判定，保留注释后的可见文字', () => {
+  const body = [
+    '## 工作<!-- 注 -->规则',
+    '隐藏甲',
+    '## 工作规则<!-- 注 -->与兴趣',
+    '每周学画',
+    '## **工作规则：**',
+    '隐藏乙',
+    '## __WORK RULES__:',
+    '隐藏丙',
+    '##',
+    '每晚练字',
+  ].join('\n')
+  const { notes, ruleLines } = parseNotes('Codex', [{ name: 'MEMORY.md', body }])
+  assert.equal(ruleLines, 3)
+  assert.deepEqual(
+    notes.map((n) => n.text),
+    ['每周学画', '每晚练字'],
+  )
+})
+
+test('规则正文不占候选名额，不参与跨文件查重，索引仍单独过滤', () => {
+  const name = 'MEMORY.md'
+  const facts = Array.from({ length: 120 }, (_, i) => '读书 ' + i)
+  const results = parseNotes('Codex', [
+    { name, body: facts.join('\n') },
+    {
+      name,
+      body: ['[目录](topic.md)', '## System Instructions', ...facts, '### 子节', '读书 120'].join('\n'),
+    },
+  ])
+  assert.equal(results.skipped, 1)
+  assert.equal(results.ruleLines, 121)
+  assert.equal(results.notes.length, 120)
+  assert.ok(results.notes.every((n) => n.fileIndex === 0))
+})
+
 test('同名文件保留选择序号和物理行号，仅供预览区分来源', () => {
   const name = 'MEMORY.md'
   const { notes } = parseNotes('Codex', [

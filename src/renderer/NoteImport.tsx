@@ -100,6 +100,8 @@ function NoteDialog({ close }: { close: () => void }) {
         }
       }
       const parsed = parseNotes(source, input)
+      if (!parsed.notes.length && parsed.ruleLines)
+        throw Error(`所选文件已排除规则章节中的 ${parsed.ruleLines} 行，没有可预览的正文。`)
       if (!parsed.notes.length) throw Error('没有可预览的正文。请直接选择主题笔记，链接不会自动打开。')
       const notes = [
         ...(data?.notes ?? []),
@@ -115,7 +117,13 @@ function NoteDialog({ close }: { close: () => void }) {
           return { picked, notice }
         })
       }
-      preview({ count, bytes, notes, skipped: (data?.skipped ?? 0) + parsed.skipped })
+      preview({
+        count,
+        bytes,
+        notes,
+        skipped: (data?.skipped ?? 0) + parsed.skipped,
+        ruleLines: (data?.ruleLines ?? 0) + parsed.ruleLines,
+      })
     } catch (e) {
       warn(e instanceof Error ? e.message : '读取失败，请重试。')
     } finally {
@@ -167,6 +175,11 @@ function NoteDialog({ close }: { close: () => void }) {
         <strong className="clip" title={role.name}>
           当前角色 · {role.name}
         </strong>
+        {data && data.ruleLines > 0 && (
+          <small className="note-rules" role="status">
+            已排除规则章节中的 {data.ruleLines} 行
+          </small>
+        )}
         {!data && (
           <button
             disabled={busy}

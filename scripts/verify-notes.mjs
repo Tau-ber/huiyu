@@ -816,6 +816,158 @@ async function verifyFiles() {
   console.log('通过 · 取消重启未写入，确认重启核对角色隔离与日期，撤销仅删除两条，保留改后项与原先记忆')
 }
 
+async function verifyRuleSections(otherMemories) {
+  const before = await snapshot()
+  const name = 'MEMORY.md'
+  const sources = ['Codex', 'Claude Code', 'OpenClaw']
+  const example = (source) => [
+    '# 2026-06-18',
+    '## 用户偏好',
+    '- 我喜欢喝乌龙茶（' + source + '）',
+    '## 工作规则',
+    '- 回答时先给结论（' + source + '）',
+    '### 表格细则',
+    '- 表头统一居中（' + source + '）',
+    '## 生活记录',
+    '- 我在学习围棋（' + source + '）',
+  ]
+  const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+  const segment = () => visible(panel().locator('[aria-label="分段预览"][aria-busy="false"]'))
+  const omitted = (n) => visible(panel().getByText('已排除规则章节中的 ' + n + ' 行', { exact: true }))
+  const append = async (lines) => {
+    const chooser = page.waitForEvent('filechooser')
+    await click('追加文件')
+    await (
+      await chooser
+    ).setFiles({ name, mimeType: 'text/markdown', buffer: Buffer.from(lines.join('\n')) })
+  }
+  for (const source of sources) {
+    await start()
+    await click(source)
+    const lines = example(source)
+    await upload([name, lines.join('\n')])
+    await ready()
+    await omitted(2)
+    assert.deepEqual(
+      await panel().locator('.note-location').allTextContents(),
+      [3, 9].map((line, i) => '第 ' + (i + 1) + ' 条 · ' + source + ' · 文件 1 · 第 ' + line + ' 行'),
+    )
+    assert.deepEqual(
+      await panel()
+        .locator('textarea')
+        .evaluateAll((fs) => fs.map((f) => f.value)),
+      [lines[2].slice(2), lines[8].slice(2)],
+    )
+    await click('选择无冲突项')
+    await visible(named('确认导入 2 条'))
+    await page.keyboard.press('Escape')
+    await panel().waitFor({ state: 'hidden' })
+  }
+  assert.deepEqual((await snapshot()).memories, before.memories)
+  console.log('通过 · 三来源只预览第 3、9 行，跳过工作规则和下级排版条款，取消零写入')
+
+  await start()
+  const only = ['## 工作规则', '回答时先给结论', '### 表格细则', '表头统一居中']
+  await upload([name, only.join('\n')])
+  await visible(panel().getByRole('alert').filter({ hasText: '已排除规则章节中的 2 行' }))
+  assert.equal(await panel().locator('textarea').count(), 0)
+  await upload([name, example(sources[0]).join('\n')])
+  await ready()
+  const edit = '我喜欢清淡的茶'
+  await panel().getByLabel('第 1 条内容').fill(edit)
+  await ready()
+  await choose(1).check()
+  await append(only)
+  await visible(panel().getByRole('alert'))
+  await omitted(2)
+  assert.ok(await choose(1).isChecked())
+  assert.equal(await panel().getByLabel('第 1 条内容').inputValue(), edit)
+
+  // A matching rule must not clear a choice or push the 120th fact into a second segment.
+  const second = example(sources[1])
+  second.splice(7, 0, edit)
+  await append([...second, ...Array.from({ length: 116 }, (_, i) => '练字记录 ' + i)])
+  await omitted(5)
+  await ready()
+  assert.equal(await panel().locator('textarea').count(), 120)
+  assert.ok(await choose(1).isChecked())
+  await append([...example(sources[2]), '[索引](./topic.md)'])
+  await omitted(7)
+  await segment()
+  await visible(panel().getByText(/共 122 条.*另过滤 1 行/))
+  assert.ok(await choose(1).isChecked())
+  await click('文件来源')
+  for (const i of [1, 2])
+    await panel()
+      .getByLabel('文件 ' + (i + 1) + ' 的来源')
+      .selectOption(sources[i])
+  await click('返回预览')
+  await segment()
+  const search = panel().getByLabel('查找正文或日期')
+  await search.fill('表头统一居中')
+  await visible(panel().getByText('没有匹配的笔记'))
+  await search.fill('')
+  await segment()
+  await choose(3).check()
+  await click('末条')
+  await segment()
+  await choose(122).check()
+  await shot('rules-last', 720, 550)
+  await click('核对已选 3 / 120')
+  await ready()
+  await omitted(7)
+  assert.deepEqual(await panel().locator('.note-location').allTextContents(), [
+    '第 1 条 · Codex · 文件 1 · 第 3 行',
+    '第 2 条 · Claude Code · 文件 2 · 第 3 行',
+    '第 3 条 · OpenClaw · 文件 3 · 第 9 行',
+  ])
+  await shot('rules-review', 1080, 840)
+  assert.deepEqual((await snapshot()).memories, before.memories)
+  await accept(3)
+  await click('完成')
+  const expected = [edit, second[2].slice(2), example(sources[2])[8].slice(2)]
+  const saved = (await snapshot()).memories
+  const added = saved.slice(before.memories.length)
+  assert.deepEqual(
+    added.map((m) => [m.text, m.origin, m.enabled]),
+    expected.map((text, i) => [text, sources[i] + ' · 2026-06-18', false]),
+  )
+  assert.ok(added.every((m) => m.importBatch.id === added[0].importBatch.id))
+  console.log(
+    '通过 · 纯规则追加保留原稿和勾选，120 条不分页，122 条跨段确认三来源，规则不占名额、不干扰查重且无法搜到',
+  )
+  await close()
+  await app.close()
+  await launch()
+  await open()
+  assert.deepEqual((await snapshot()).memories, saved)
+  assert.equal((await snapshot()).person, before.person)
+  await close()
+  await q('.person').first().click()
+  await visible(q('.who').getByText(/白龙星遥/))
+  const other = await snapshot()
+  assert.notEqual(other.person, before.person)
+  assert.deepEqual(other.memories, otherMemories)
+  await q('.person').nth(2).click()
+  await visible(q('.who').getByText(/小满/))
+  await open()
+  await start()
+  await panel()
+    .getByText(/^导入记录/)
+    .click()
+  await panel()
+    .locator('.note-row')
+    .filter({ hasText: sources.join('、') })
+    .filter({ hasText: '可撤销 3 条' })
+    .getByText('撤销这批')
+    .click()
+  assert.deepEqual(await panel().locator('.note-removals li').allTextContents(), expected)
+  await click('确认撤销 3 条')
+  await visible(panel().getByText(/已撤销 3 条/))
+  assert.deepEqual((await snapshot()).memories, before.memories)
+  console.log('通过 · 混合笔记确认后重启只保留所选事实和原日期，默认停用，角色隔离，撤销后原有记忆不变')
+}
+
 try {
   await launch()
   const original = await snapshot()
@@ -972,6 +1124,8 @@ try {
   await verifySegments()
   await click('完成')
   await verifyFiles()
+  await click('完成')
+  await verifyRuleSections(retained)
   assert.deepEqual(errors, [])
 } finally {
   await app?.close()

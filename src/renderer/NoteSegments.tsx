@@ -146,7 +146,7 @@ export function NoteSegments(props: Props) {
         busy={busy}
         submit={submit}
         baseline={ordered.map((i) => rows[i])}
-        data={{ notes: draft, skipped: 0 }}
+        data={{ ...data, notes: draft }}
         update={edit}
         returnToList={(kept) => {
           // Source is a property of the file, even for rows outside this draft.
