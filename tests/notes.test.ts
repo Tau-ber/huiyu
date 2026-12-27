@@ -157,7 +157,14 @@ test('日期和容量边界，超限或文件错误时整批拒绝', () => {
   assert.equal(acceptsNote('OpenClaw', '2026-02-29.md'), false)
   const max = Array.from({ length: 120 }, (_, i) => '笔记' + i).join('\n')
   assert.equal(parseNotes('OpenClaw', [{ name, body: max }]).notes.at(-1)?.day, '2024-02-29')
-  assert.throws(() => parseNotes('Codex', [{ name, body: max + '\n超限' }]))
+  assert.throws(
+    () =>
+      parseNotes('Codex', [
+        { name, body: max },
+        { name, body: '超限' },
+      ]),
+    /多份笔记/,
+  )
   for (const body of ['---\n未结束', '二进制\0'])
     assert.throws(() =>
       parseNotes('Codex', [
@@ -179,4 +186,43 @@ test('日期和容量边界，超限或文件错误时整批拒绝', () => {
   assert.ok(
     !noteOrigin('OpenClaw · 2026-02-29') && !noteOrigin('Codex · 非日期') && !noteOrigin('私有来源'),
   )
+})
+
+test('单份长笔记完整解析，跨段保留日期、原行号和过滤状态，不忽略末尾错误', () => {
+  const name = 'MEMORY.md'
+  const rows = Array.from({ length: 120 }, (_, i) => '月记 ' + (i + 1))
+  const lines = [
+    '# 2026-06-18',
+    ...rows,
+    '~~~',
+    '代码',
+    '~~~',
+    '<!--',
+    '## 2026-06-19',
+    '-->',
+    '[索引](x.md)',
+    '### 周末',
+    '茶会',
+    '## 2026-06-20',
+    ...rows,
+    '再会',
+  ]
+  for (const source of sources) {
+    const read = (body: string) => parseNotes(source, [{ name, body }])
+    for (const count of [119, 120, 121])
+      assert.equal(read([...rows, '末尾'].slice(0, count).join('\n')).notes.length, count)
+    const { notes, skipped } = read(lines.join('\r\n'))
+    assert.equal(notes.length, 242)
+    assert.equal(skipped, 1)
+    for (const [i, text, day] of [
+      [120, '茶会', '2026-06-18'],
+      [241, '再会', '2026-06-20'],
+    ] as const) {
+      assert.equal(notes[i].text, text)
+      assert.equal(notes[i].day, day)
+      assert.equal(notes[i].line, lines.indexOf(text) + 1)
+    }
+    assert.throws(() => read(lines.join('\n') + '\0'))
+    assert.throws(() => read('---\ntype: instruction\n---\n' + lines.join('\n')))
+  }
 })

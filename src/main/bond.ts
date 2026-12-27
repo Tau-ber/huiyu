@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { readSettings, writeSettings } from './recall-settings'
+import { memoryKey, normalized } from '../shared/memory-key'
 import { conflicts } from '../shared/changes'
 import { check, required, type Store } from './store'
 import type { Command, Memory } from '../shared/api'
@@ -148,19 +149,8 @@ export function readBond(s: Store): BondState {
   return { settings, candidates, relationship, ...stats }
 }
 
-const alias =
-  /^(?:你好[，,！! ]*)?(?:以后|今后)?(?:请|可以)?(?:叫我|我叫|称呼我为?|我的名字是|我的昵称是)\s*[“「"']?([\p{L}\p{N}_-]{1,32}?)[”」"']?\s*[吧呀啊]?$/u
-function normalized(text: string) {
-  const trimmed = text
-    .normalize('NFKC')
-    .trim()
-    .replace(/[。.！!，,；;\s]+$/, '')
-  const name = trimmed.match(alias)?.[1]
-  return name ? '叫我 ' + name : trimmed
-}
-
 export function memoryHash(text: string) {
-  return createHash('sha256').update(normalized(text).replace(/\s+/g, '').toLowerCase()).digest('hex')
+  return createHash('sha256').update(memoryKey(text)).digest('hex')
 }
 
 function ignore(s: Store, hash: string) {

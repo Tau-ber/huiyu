@@ -125,7 +125,8 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
         skipped++
         continue
       }
-      if (notes.length >= maxNotes) throw Error('超过 120 条，请分批选择较小的笔记。')
+      if (files.length > 1 && notes.length >= maxNotes)
+        throw Error('多份笔记合计最多 120 条。请单独选择长笔记，分段挑选。')
       notes.push({ file: name, fileIndex, line: index + 1, day: dates.at(-1)!.day, original: text, text })
     }
   }

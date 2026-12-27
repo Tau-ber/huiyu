@@ -8,10 +8,9 @@ import {
   type parseNotes,
 } from '../shared/notes'
 
-interface Props {
+export interface PreviewProps {
   data: ReturnType<typeof parseNotes>
-  update: (rows: Props['data']['notes']) => void
-  append: () => void
+  update: (rows: PreviewProps['data']['notes']) => void
   person: string
   source: NoteSource
   busy: boolean
@@ -31,12 +30,18 @@ function related(index: number, checks: NoteCheck[]) {
   return rows
 }
 
-function reconcile(old: Choice, checks: NoteCheck[], previousCount: number): Choice {
+function reconcile(old: Choice, checks: NoteCheck[], previousCount: number, segmented: boolean): Choice {
   const picked = new Set(old.picked)
   for (const i of old.picked) {
-    if (checks[i].blocked || checks[i].duplicates?.some((j) => j >= previousCount || old.picked.has(j)))
+    if (
+      checks[i].blocked ||
+      (segmented && checks[i].conflict) ||
+      checks[i].duplicates?.some((j) => j >= previousCount || old.picked.has(j))
+    )
       picked.delete(i)
   }
+  if (!previousCount && picked.size !== old.picked.size)
+    return { picked, notice: '合并核对后，可能冲突、重复或不可用的条目已取消勾选，请复核。' }
   if (checks.length > previousCount && previousCount > 0)
     return {
       picked,
@@ -47,15 +52,33 @@ function reconcile(old: Choice, checks: NoteCheck[], previousCount: number): Cho
     }
   return picked.size === old.picked.size
     ? old
-    : { picked, notice: '改写后部分勾选重复或不可用，已取消这些勾选，请重新核对。' }
+    : { picked, notice: '改写后部分勾选重复、冲突或不可用，已取消这些勾选，请重新核对。' }
 }
 
-export function NotePreview({ data, update, append, person, source, busy, warn, reset, submit }: Props) {
+export function NotePreview({
+  data,
+  update,
+  append,
+  returnToList,
+  person,
+  source,
+  busy,
+  warn,
+  reset,
+  submit,
+}: PreviewProps &
+  (
+    | { append: () => void; returnToList?: never }
+    | { append?: never; returnToList: (selection: Set<number>) => void }
+  )) {
   const rows = data.notes
+  const segmented = !!returnToList
   const previousCount = useRef(0)
   const [review, check] = useState<{ rows: typeof rows; checks: NoteCheck[] }>()
   const checks = review?.rows === rows ? review.checks : undefined
-  const [{ picked, notice }, choose] = useState(empty)
+  const [{ picked, notice }, choose] = useState(() =>
+    returnToList ? { picked: new Set(rows.keys()), notice: '' } : empty(),
+  )
   const [view, show] = useState<'all' | 'files' | number>('all')
   const back = useRef('')
   const comparing = typeof view === 'number' && checks ? related(view, checks) : undefined
@@ -89,7 +112,7 @@ export function NotePreview({ data, update, append, person, source, busy, warn, 
         const count = previousCount.current
         previousCount.current = current.length
         check({ rows, checks: current })
-        choose((old) => reconcile(old, current, count))
+        choose((old) => reconcile(old, current, count, segmented))
       } catch {
         if (live) warn('核对失败，请重新选择。')
       }
@@ -98,7 +121,7 @@ export function NotePreview({ data, update, append, person, source, busy, warn, 
       live = false
       clearTimeout(id)
     }
-  }, [rows, notes, source, person, warn])
+  }, [rows, notes, source, person, warn, segmented])
 
   function change(next: typeof rows) {
     warn('')
@@ -309,12 +332,20 @@ export function NotePreview({ data, update, append, person, source, busy, warn, 
           </>
         ) : (
           <>
-            <button disabled={busy || !checks} onClick={append}>
-              追加文件
-            </button>
-            <button disabled={busy} onClick={reset}>
-              重新选择
-            </button>
+            {returnToList ? (
+              <button disabled={busy} onClick={() => returnToList(picked)}>
+                {rows.some((n) => n.text !== n.original) ? '放弃改写，返回分段' : '返回分段'}
+              </button>
+            ) : (
+              <>
+                <button disabled={busy || !checks} onClick={append}>
+                  追加文件
+                </button>
+                <button disabled={busy} onClick={reset}>
+                  重新选择
+                </button>
+              </>
+            )}
             <button
               className="primary"
               disabled={busy || !selected.length}

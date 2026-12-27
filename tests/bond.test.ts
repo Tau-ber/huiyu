@@ -511,3 +511,30 @@ test('隔离 HTTP 服务核对导入项停用、显式启用、暂停、会话�
   await run({ op: 'person', id: state().people[1].id })
   await verify(false)
 })
+
+test('长笔记仍只允许本角色一次核对或导入 120 条，超限与角色错配零写入', async (t) => {
+  const h = fixture(t)
+  const person = h.state().person
+  const notes = Array.from({ length: 121 }, (_, i) => note('观察 ' + i))
+  const source = 'Codex'
+  for (const op of ['checkNotes', 'importNotes'] as const) {
+    assert.match((await h.engine.run({ op, source, person, notes })).error!, /数量/)
+    assert.match(
+      (await h.engine.run({ op, source, person: person + 'x', notes: notes.slice(-1) })).error!,
+      /角色/,
+    )
+  }
+  assert.equal(h.state().memories.length, 0)
+  const chosen = notes.slice(1)
+  assert.equal((await h.run({ op: 'checkNotes', source, person, notes: chosen })).noteChecks!.length, 120)
+  await h.run({ op: 'importNotes', source, person, notes: chosen })
+  h.restart()
+  const saved = h.state().memories
+  assert.deepEqual(
+    saved.map((m) => m.text),
+    chosen.map((n) => n.text),
+  )
+  assert.ok(saved.every((m) => !m.enabled && m.importBatch?.id === saved[0].importBatch!.id))
+  await h.run({ op: 'undoNotes', person, batch: saved[0].importBatch!.id })
+  assert.equal(h.state().memories.length, 0)
+})

@@ -145,3 +145,38 @@ dialog[aria-label='导入记忆笔记'] .note-scroll {
   border-radius: 9px;
   padding: 10px 12px 10px 32px;
 }
+.note-segment-source strong,
+.note-segment-search input {
+  flex: 1;
+  min-width: 0;
+}
+.note-segment-search input {
+  padding: 7px 12px;
+}
+.note-pager {
+  background: var(--mist);
+  border-radius: 10px;
+  padding: 3px 8px 3px 12px;
+  font-variant-numeric: tabular-nums;
+}
+.note-pager small {
+  color: var(--green);
+}
+.note-pager button {
+  font-size: 13px;
+  padding: 5px 8px;
+}
+.note-pager .row {
+  gap: 3px;
+}
+.note-segments .note-row {
+  gap: 3px;
+  padding: 10px 14px;
+}
+.note-segments .note-copy {
+  padding: 0 0 0 26px;
+  font-size: 14px;
+}
+.note-segments label {
+  cursor: pointer;
+}

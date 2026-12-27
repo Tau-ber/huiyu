@@ -11,6 +11,7 @@ import {
   type Note,
 } from '../shared/notes'
 import { Modal, useApp } from './ui'
+import { NoteSegments } from './NoteSegments'
 import { NotePreview } from './NotePreview'
 import './note-import.css'
 
@@ -100,7 +101,8 @@ function NoteDialog({ close }: { close: () => void }) {
         ...(data?.notes ?? []),
         ...parsed.notes.map((row) => ({ ...row, fileIndex: row.fileIndex + offset })),
       ]
-      if (notes.length > maxNotes) throw Error('超过 120 条，请分批选择较小的笔记。')
+      if (count > 1 && notes.length > maxNotes)
+        throw Error('多份笔记合计最多 120 条。请单独选择长笔记，分段挑选。')
       preview({ count, bytes, notes, skipped: (data?.skipped ?? 0) + parsed.skipped })
     } catch (e) {
       warn(e instanceof Error ? e.message : '读取失败，请重试。')
@@ -222,6 +224,16 @@ function NoteDialog({ close }: { close: () => void }) {
             </div>
           ))}
         </div>
+      ) : data && data.notes.length > maxNotes ? (
+        <NoteSegments
+          data={data}
+          source={source}
+          person={person}
+          busy={busy}
+          warn={warn}
+          reset={reset}
+          submit={(notes) => submit(undefined, notes)}
+        />
       ) : data ? (
         <NotePreview
           data={data}
@@ -257,10 +269,10 @@ function NoteDialog({ close }: { close: () => void }) {
             <button className="primary" disabled={busy} onClick={() => file.current?.click()}>
               {busy ? '读取中…' : '选择本地文件'}
             </button>
-            <small>UTF-8 · 最多 20 份，合计 512 KB · 120 条</small>
+            <small>UTF-8 · 最多 20 份，合计 512 KB · 每批最多导入 120 条</small>
           </div>
           <small>
-            每行正文作为一条候选，仅在本机预览。多份笔记可在预览中按文件指定来源。请移除敏感信息，导入后需手动启用才会用于对话。要更换角色，请先关闭窗口，在左侧选择角色。
+            单独选择一份长笔记可分段挑选。每行正文一条，仅在本机预览。多份笔记可在预览中按文件指定来源。请移除敏感信息，导入后需手动启用才会用于对话。要更换角色，请先关闭窗口，在左侧选择角色。
           </small>
         </>
       )}
