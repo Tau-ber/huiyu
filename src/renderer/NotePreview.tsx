@@ -22,6 +22,11 @@ export interface PreviewProps {
 type Choice = { picked: Set<number>; notice: string }
 const empty = (): Choice => ({ picked: new Set(), notice: '' })
 
+export function useNoteChoice() {
+  return useState(empty)
+}
+export type SelectionState = ReturnType<typeof useNoteChoice>
+
 // Include the whole chain for comparison, but switching a checkbox replaces
 // only direct matches. An edit can bridge two otherwise independent originals.
 function related(index: number, checks: NoteCheck[]) {
@@ -30,12 +35,17 @@ function related(index: number, checks: NoteCheck[]) {
   return rows
 }
 
-function reconcile(old: Choice, checks: NoteCheck[], previousCount: number, segmented: boolean): Choice {
+function reconcile(
+  old: Choice,
+  checks: NoteCheck[],
+  previousCount: number,
+  resetConflicts: boolean,
+): Choice {
   const picked = new Set(old.picked)
   for (const i of old.picked) {
     if (
       checks[i].blocked ||
-      (segmented && checks[i].conflict) ||
+      (resetConflicts && checks[i].conflict) ||
       checks[i].duplicates?.some((j) => j >= previousCount || old.picked.has(j))
     )
       picked.delete(i)
@@ -60,6 +70,8 @@ export function NotePreview({
   update,
   append,
   returnToList,
+  selection,
+  baseline,
   person,
   source,
   busy,
@@ -68,17 +80,23 @@ export function NotePreview({
   submit,
 }: PreviewProps &
   (
-    | { append: () => void; returnToList?: never }
-    | { append?: never; returnToList: (selection: Set<number>) => void }
+    | { append: () => void; selection: SelectionState; returnToList?: never; baseline?: never }
+    | {
+        append?: never
+        selection?: never
+        baseline: PreviewProps['data']['notes']
+        returnToList: (selection: Set<number>) => void
+      }
   )) {
   const rows = data.notes
   const segmented = !!returnToList
-  const previousCount = useRef(0)
+  const previousRows = useRef<typeof rows | undefined>(undefined)
   const [review, check] = useState<{ rows: typeof rows; checks: NoteCheck[] }>()
   const checks = review?.rows === rows ? review.checks : undefined
-  const [{ picked, notice }, choose] = useState(() =>
+  const draftChoice = useState(() =>
     returnToList ? { picked: new Set(rows.keys()), notice: '' } : empty(),
   )
+  const [{ picked, notice }, choose] = selection ?? draftChoice
   const [view, show] = useState<'all' | 'files' | number>('all')
   const back = useRef('')
   const comparing = typeof view === 'number' && checks ? related(view, checks) : undefined
@@ -109,10 +127,13 @@ export function NotePreview({
           warn(result.error || '核对失败，请重新选择。')
           return
         }
-        const count = previousCount.current
-        previousCount.current = current.length
+        // A source-only change does not change facts in other files. Keep
+        // their explicit choices, including conflicts already reviewed.
+        const prior = previousRows.current
+        const resetConflicts = segmented && (!prior || rows.some((r, i) => r.text !== prior[i]?.text))
+        previousRows.current = rows
         check({ rows, checks: current })
-        choose((old) => reconcile(old, current, count, segmented))
+        choose((old) => reconcile(old, current, prior?.length ?? 0, resetConflicts))
       } catch {
         if (live) warn('核对失败，请重新选择。')
       }
@@ -129,7 +150,6 @@ export function NotePreview({
   }
 
   function setSource(index: number, next: NoteSource) {
-    if (!sources.includes(next) || !acceptsNote(next, files.get(index)!.file)) return
     choose((old) => ({
       picked: new Set([...old.picked].filter((i) => rows[i].fileIndex !== index)),
       notice: '文件 ' + (index + 1) + ' 来源已变更，请重新勾选该文件的条目。',
@@ -169,42 +189,7 @@ export function NotePreview({
   const automatic = checks?.flatMap((c, i) => (c.blocked || c.conflict || c.duplicates ? [] : [i])) ?? []
   const selected = notes.filter((_, i) => picked.has(i) && checks && !checks[i].blocked)
   if (view === 'files')
-    return (
-      <>
-        <strong>按文件指定来源</strong>
-        <div className="note-scroll">
-          {[...files].map(([index, item]) => (
-            <label key={index} className="row note-row note-file">
-              <span className="note-file-info">
-                <span className="clip" title={item.file}>
-                  文件 {index + 1} · {item.file}
-                </span>
-                <small className="clip">
-                  首条 · {item.day || '日期未知'} · {item.text}
-                </small>
-              </span>
-              <select
-                aria-label={'文件 ' + (index + 1) + ' 的来源'}
-                value={item.source ?? source}
-                onChange={(e) => setSource(index, e.target.value as NoteSource)}
-              >
-                {sources.map((s) => (
-                  <option key={s} disabled={!acceptsNote(s, item.file)}>
-                    {s}
-                  </option>
-                ))}
-              </select>
-            </label>
-          ))}
-        </div>
-        <small>更改来源会取消该文件内的勾选。文件序号和行号仅用于本次核对。</small>
-        <div className="row end">
-          <button className="primary" autoFocus onClick={finish}>
-            返回预览
-          </button>
-        </div>
-      </>
-    )
+    return <NoteFiles files={files} source={source} setSource={setSource} finish={finish} />
 
   return (
     <>
@@ -334,7 +319,7 @@ export function NotePreview({
           <>
             {returnToList ? (
               <button disabled={busy} onClick={() => returnToList(picked)}>
-                {rows.some((n) => n.text !== n.original) ? '放弃改写，返回分段' : '返回分段'}
+                {rows.some((n, i) => n.text !== baseline[i].text) ? '放弃改写，返回分段' : '返回分段'}
               </button>
             ) : (
               <>
@@ -355,6 +340,58 @@ export function NotePreview({
             </button>
           </>
         )}
+      </div>
+    </>
+  )
+}
+
+export function NoteFiles({
+  files,
+  source,
+  setSource,
+  finish,
+}: {
+  files: Map<number, PreviewProps['data']['notes'][number]>
+  source: NoteSource
+  setSource: (id: number, next: NoteSource) => void
+  finish: () => void
+}) {
+  return (
+    <>
+      <strong>按文件指定来源</strong>
+      <div className="note-scroll">
+        {[...files].map(([index, item]) => (
+          <label key={index} className="row note-row note-file">
+            <span className="note-file-info">
+              <span className="clip" title={item.file}>
+                文件 {index + 1} · {item.file}
+              </span>
+              <small className="clip">
+                首条 · {item.day || '日期未知'} · {item.text}
+              </small>
+            </span>
+            <select
+              aria-label={'文件 ' + (index + 1) + ' 的来源'}
+              value={item.source ?? source}
+              onChange={(e) => {
+                const next = e.target.value as NoteSource
+                if (sources.includes(next) && acceptsNote(next, item.file)) setSource(index, next)
+              }}
+            >
+              {sources.map((s) => (
+                <option key={s} disabled={!acceptsNote(s, item.file)}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </label>
+        ))}
+      </div>
+      <small>更改来源会取消该文件内的勾选。文件序号和行号仅用于本次核对。</small>
+      <div className="row end">
+        <button className="primary" autoFocus onClick={finish}>
+          返回预览
+        </button>
       </div>
     </>
   )

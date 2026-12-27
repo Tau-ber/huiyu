@@ -1,0 +1,59 @@
+import { memoryKey } from './memory-key'
+import { noteProblem, type Note } from './notes'
+
+type Row = Pick<Note, 'original' | 'text'>
+
+function keys(row: Row) {
+  const original = memoryKey(row.original)
+  if (row.text === row.original) return [original]
+  if (noteProblem(row.text)) return []
+  const edited = memoryKey(row.text)
+  return edited === original ? [original] : [original, edited]
+}
+
+// Appends never renumber existing rows. Only invalidate previously selected
+// lines that now have a direct match in one of the new files.
+export function keepAfterAppend(rows: Row[], picked: Set<number>, added: Row[]) {
+  const keep = new Set(picked)
+  if (!keep.size) return keep
+  const prior = new Map<string, number>()
+  for (const i of keep) for (const key of keys(rows[i])) prior.set(key, i)
+  for (const row of added) {
+    const hit = prior.get(memoryKey(row.original))
+    if (hit !== undefined) keep.delete(hit)
+  }
+  return keep
+}
+
+// One bucket per normalized key, not one list per matching pair. Only the
+// already edited rows may bridge two buckets. Walk each bucket at most once.
+export function indexNotes(rows: Row[]) {
+  const groups = new Map<string, number[]>()
+  const all = rows.map((row, i) => {
+    const ids = keys(row)
+    for (const key of ids) {
+      const group = groups.get(key)
+      if (group) group.push(i)
+      else groups.set(key, [i])
+    }
+    return ids
+  })
+  function related(i: number) {
+    const seen = new Set<string>()
+    const result = new Set([i])
+    for (const index of result)
+      for (const id of all[index]) {
+        if (seen.has(id)) continue
+        seen.add(id)
+        for (const j of groups.get(id)!) result.add(j)
+      }
+    return [...result].sort((a, b) => a - b)
+  }
+  function duplicates(i: number) {
+    return all[i].some((key) => groups.get(key)!.length > 1)
+  }
+  function replacements(i: number, selected: Set<number>) {
+    return [...selected].filter((j) => i !== j && all[i].some((key) => all[j].includes(key)))
+  }
+  return { related, duplicates, replacements }
+}

@@ -1,24 +1,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { memoryKey } from '../shared/memory-key'
-import { maxNotes, type NoteCheck } from '../shared/notes'
-import { NotePreview, type PreviewProps } from './NotePreview'
+import { indexNotes } from '../shared/note-index'
+import { maxNotes, type NoteCheck, type NoteSource } from '../shared/notes'
+import { NotePreview, NoteFiles, type PreviewProps, type SelectionState } from './NotePreview'
 
-type Props = Omit<PreviewProps, 'update'>
+type Props = PreviewProps & { append: () => void; count: number; selection: SelectionState }
 type Rows = Props['data']['notes']
-
-// Index the immutable originals once. Even a file full of identical lines
-// needs just one bucket, never a pairwise list of every duplicate.
-function indexNotes(rows: Rows) {
-  const groups = new Map<string, number[]>()
-  const keys = rows.map(({ original }, i) => {
-    const key = memoryKey(original)
-    const list = groups.get(key)
-    if (list) list.push(i)
-    else groups.set(key, [i])
-    return key
-  })
-  return { groups, keys }
-}
 
 function jumpToEnd(list: HTMLDivElement) {
   list.scrollTop = list.scrollHeight
@@ -27,29 +13,44 @@ function jumpToEnd(list: HTMLDivElement) {
 }
 
 export function NoteSegments(props: Props) {
-  const { data, source, person, warn, reset, busy } = props
+  const { data, source, person, warn, reset, busy, selection, append, count, update, submit } = props
+  const [{ picked: selected, notice }, choose] = selection
   const rows = data.notes
-  const { groups, keys } = useMemo(() => indexNotes(rows), [rows])
-  const [selected, pick] = useState(new Map<string, number>())
+  const index = useMemo(() => indexNotes(rows), [rows])
+  const files = useMemo(() => {
+    const result = new Map<number, Rows[number]>()
+    for (const row of rows) if (!result.has(row.fileIndex)) result.set(row.fileIndex, row)
+    return result
+  }, [rows])
+  const [byFile, filter] = useState(-1)
+  const [sources, showSources] = useState(false)
+  const multiple = count > 1
   const [query, search] = useState('')
   const [page, turn] = useState(0)
   const [compare, inspect] = useState<number>()
   const [part, flip] = useState(0)
-  const [notice, report] = useState('')
+  const report = (notice: string) => choose((old) => ({ ...old, notice }))
   const [draft, edit] = useState<Rows>()
   const [review, checked] = useState<{ page: number[]; checks: NoteCheck[] }>()
   const scroll = useRef<HTMLDivElement>(null)
   const destination = useRef<number | undefined>(undefined)
   const [last, focusLast] = useState(false)
   const matches = useMemo(() => {
-    if (compare !== undefined) return groups.get(keys[compare])!
+    if (compare !== undefined) return index.related(compare)
     const term = query.trim().toLowerCase()
     const ids: number[] = []
     rows.forEach((r, i) => {
-      if (!term || r.day.includes(term) || r.text.toLowerCase().includes(term)) ids.push(i)
+      if (byFile >= 0 && r.fileIndex !== byFile) return
+      if (
+        !term ||
+        r.day.includes(term) ||
+        r.text.toLowerCase().includes(term) ||
+        (r.original !== r.text && r.original.toLowerCase().includes(term))
+      )
+        ids.push(i)
     })
     return ids
-  }, [query, compare, keys, groups, rows])
+  }, [query, compare, byFile, index, rows])
   const comparing = compare !== undefined
   const offset = (comparing ? part : page) * maxNotes
   const visible = useMemo(() => matches.slice(offset, offset + maxNotes), [matches, offset])
@@ -58,13 +59,13 @@ export function NoteSegments(props: Props) {
 
   // The main process only sees the visible slice, then the explicit selection.
   useEffect(() => {
-    if (draft || !visible.length) return
+    if (draft || sources || !visible.length) return
     let live = true
     const timer = setTimeout(async () => {
       try {
         const notes = visible.map((i) => {
           const { text, original, day } = rows[i]
-          return { text, original, day }
+          return { text, original, day, source: rows[i].source ?? source }
         })
         const r = await window.companion.run({ op: 'checkNotes', person, source, notes })
         if (!live) return
@@ -78,7 +79,7 @@ export function NoteSegments(props: Props) {
       live = false
       clearTimeout(timer)
     }
-  }, [visible, draft, rows, person, source, warn])
+  }, [visible, draft, sources, rows, person, source, warn])
 
   useEffect(() => {
     const list = scroll.current
@@ -100,31 +101,69 @@ export function NoteSegments(props: Props) {
     if (end && last && scroll.current && checks) jumpToEnd(scroll.current)
   }
   function toggle(i: number) {
-    const next = new Map(selected)
-    const key = keys[i]
-    const previous = next.get(key)
-    if (previous === i) next.delete(key)
-    else next.set(key, i)
+    const next = new Set(selected)
+    const replaced = index.replacements(i, selected)
+    if (!next.delete(i)) {
+      for (const j of replaced) next.delete(j)
+      next.add(i)
+    }
     if (next.size > maxNotes) return report('一次最多 120 条，请先取消一条。')
-    pick(next)
-    report(
-      previous !== undefined && previous !== i
-        ? '已改选第 ' + (i + 1) + ' 条，替换第 ' + (previous + 1) + ' 条。'
+    choose({
+      picked: next,
+      notice: replaced.length
+        ? '已改选第 ' + (i + 1) + ' 条，替换第 ' + replaced.map((j) => j + 1).join('、') + ' 条。'
         : '',
-    )
+    })
   }
 
+  function setSource(id: number, next: NoteSource) {
+    update(rows.map((r) => (r.fileIndex === id ? { ...r, source: next } : r)))
+    choose({
+      picked: new Set(ordered.filter((i) => rows[i].fileIndex !== id)),
+      notice: '文件 ' + (id + 1) + ' 来源已变更，请重新勾选该文件的条目。',
+    })
+  }
+
+  if (sources)
+    return (
+      <NoteFiles
+        files={files}
+        source={source}
+        setSource={setSource}
+        finish={() => {
+          showSources(false)
+          requestAnimationFrame(() => document.getElementById('note-origins')?.focus())
+        }}
+      />
+    )
   if (draft)
     return (
       <NotePreview
-        {...props}
+        source={source}
+        person={person}
+        warn={warn}
+        reset={reset}
+        busy={busy}
+        submit={submit}
+        baseline={ordered.map((i) => rows[i])}
         data={{ notes: draft, skipped: 0 }}
         update={edit}
         returnToList={(kept) => {
-          pick(new Map([...kept].map((j) => [keys[ordered[j]], ordered[j]])))
+          // Source is a property of the file, even for rows outside this draft.
+          const changed = new Map<number, NoteSource>()
+          draft.forEach((r, j) => {
+            if (r.source !== rows[ordered[j]].source) changed.set(r.fileIndex, r.source ?? source)
+          })
+          if (changed.size)
+            update(
+              rows.map((r) => (changed.has(r.fileIndex) ? { ...r, source: changed.get(r.fileIndex) } : r)),
+            )
+          choose({
+            picked: new Set([...kept].map((j) => ordered[j])),
+            notice: '已返回分段，保留来源和本次勾选。',
+          })
           checked(undefined)
           warn('')
-          report('已返回原文，保留本次勾选。')
           edit(undefined)
         }}
       />
@@ -132,23 +171,60 @@ export function NoteSegments(props: Props) {
 
   const eligible = visible.filter(
     (i, j) =>
-      checks &&
-      !checks[j].blocked &&
-      !checks[j].conflict &&
-      groups.get(keys[i])!.length === 1 &&
-      !selected.has(keys[i]),
+      checks && !checks[j].blocked && !checks[j].conflict && !index.duplicates(i) && !selected.has(i),
   )
   const total = matches.length
   const end = offset + visible.length
   return (
     <>
       <div className="row spread note-segment-source">
-        <strong className="clip" title={rows[0].file}>
-          {source} · {rows[0].file}
-        </strong>
+        {multiple ? (
+          comparing ? (
+            <strong>对照范围 · 全部 {count} 份文件</strong>
+          ) : (
+            <select
+              aria-label="筛选文件"
+              value={byFile}
+              disabled={busy}
+              onChange={(e) => {
+                filter(Number(e.target.value))
+                move(0)
+              }}
+            >
+              <option value={-1}>全部 {count} 份文件</option>
+              {[...files].map(([id, r]) => (
+                <option key={id} value={id}>
+                  文件 {id + 1} · {r.source ?? source} · {r.file}
+                </option>
+              ))}
+            </select>
+          )
+        ) : (
+          <strong className="clip" title={rows[0].file}>
+            {source} · {rows[0].file}
+          </strong>
+        )}
         <small>
           共 {rows.length} 条{data.skipped ? ' · 另过滤 ' + data.skipped + ' 行' : ''}
         </small>
+        {!comparing && multiple && (
+          <button
+            id="note-origins"
+            disabled={busy}
+            onClick={() => {
+              warn('')
+              focusLast(false)
+              showSources(true)
+            }}
+          >
+            文件来源
+          </button>
+        )}
+        {!comparing && (
+          <button disabled={busy || count >= 20} onClick={append}>
+            追加文件
+          </button>
+        )}
       </div>
       {comparing ? (
         <div className="row spread">
@@ -182,12 +258,12 @@ export function NoteSegments(props: Props) {
                 ? '本段可选数超出剩余额度，请逐条勾选'
                 : '跳过全文重复和本段提示冲突的条目'
             }
-            disabled={!eligible.length || selected.size + eligible.length > maxNotes}
+            disabled={busy || !eligible.length || selected.size + eligible.length > maxNotes}
             onClick={() => {
-              const next = new Map(selected)
-              for (const i of eligible) next.set(keys[i], i)
-              pick(next)
-              report('已选本段 ' + eligible.length + ' 条，跳过重复和提示冲突的条目。')
+              choose({
+                picked: new Set([...selected, ...eligible]),
+                notice: '已选本段 ' + eligible.length + ' 条，跳过重复和提示冲突的条目。',
+              })
             }}
           >
             选本段无冲突项
@@ -197,7 +273,7 @@ export function NoteSegments(props: Props) {
       <div className="row spread note-pager">
         <small aria-live="polite">
           {total
-            ? (comparing || query.trim() ? '匹配 ' : '第 ') +
+            ? (comparing || byFile >= 0 || query.trim() ? '匹配 ' : '第 ') +
               (offset + 1) +
               '–' +
               end +
@@ -223,21 +299,20 @@ export function NoteSegments(props: Props) {
       </div>
       <div
         className="note-scroll note-segments"
+        data-comparing={comparing}
         ref={scroll}
         aria-label="分段预览"
         aria-busy={!!total && !checks}
       >
         {visible.map((i, j) => {
           const r = rows[i],
-            key = keys[i],
-            count = groups.get(key)!.length,
-            chosen = selected.get(key),
+            replaced = index.replacements(i, selected),
             issue = checks?.[j]
           return (
             <div
               className="note-row"
               key={i}
-              data-picked={chosen === i}
+              data-picked={selected.has(i)}
               tabIndex={-1}
               role="group"
               aria-label={
@@ -248,31 +323,56 @@ export function NoteSegments(props: Props) {
                 <input
                   type="checkbox"
                   aria-label={'选择第 ' + (i + 1) + ' 条'}
-                  aria-describedby={'body-' + i + ' meta-' + i}
-                  disabled={!issue || !!issue.blocked}
-                  checked={chosen === i}
+                  aria-describedby={'body-' + i + ' meta-' + i + (multiple ? ' file-' + i : '')}
+                  disabled={busy || !issue || !!issue.blocked}
+                  checked={selected.has(i)}
                   onChange={() => toggle(i)}
                 />
                 <small id={'meta-' + i}>
                   第 {i + 1} 条 · 第 {r.line} 行 · {r.day || '日期未知'}
                 </small>
               </label>
+              {multiple && (
+                <small className="note-location" id={'file-' + i}>
+                  {r.source ?? source} · 文件 {r.fileIndex + 1} · {r.file}
+                </small>
+              )}
               <div className="note-copy" id={'body-' + i}>
                 {r.text}
               </div>
+              {r.text !== r.original && (
+                <div className="row spread note-match">
+                  <small>已编辑 · 原文 {r.original}</small>
+                  {!comparing && (
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        update(rows.map((n, j) => (j === i ? { ...n, text: n.original } : n)))
+                        const picked = new Set(selected)
+                        picked.delete(i)
+                        move(0)
+                        choose({ picked, notice: '已恢复原文，请重新勾选。' })
+                      }}
+                    >
+                      恢复原文
+                    </button>
+                  )}
+                </div>
+              )}
               {issue?.blocked && <small>{issue.blocked} · 将跳过</small>}
               {issue?.conflict && <small className="note-conflict">可能冲突 · {issue.conflict}</small>}
-              {count > 1 && (
+              {index.duplicates(i) && (
                 <div className="row spread note-match">
                   <small>
-                    {chosen === undefined
-                      ? '全文共 ' + count + ' 条重复'
-                      : chosen === i
-                        ? '已选此条'
-                        : '改选将替换第 ' + (chosen + 1) + ' 条'}
+                    {selected.has(i)
+                      ? '已选此条'
+                      : replaced.length
+                        ? '改选将替换第 ' + replaced.map((j) => j + 1).join('、') + ' 条'
+                        : '有重复的原文或改稿'}
                   </small>
                   {!comparing && (
                     <button
+                      disabled={busy}
                       id={'group-' + i}
                       aria-label={'对照第 ' + (i + 1) + ' 条的重复项'}
                       onClick={() => {
@@ -282,7 +382,7 @@ export function NoteSegments(props: Props) {
                         report('')
                       }}
                     >
-                      对照日期
+                      {multiple ? '对照来源' : '对照日期'}
                     </button>
                   )}
                 </div>
@@ -297,10 +397,9 @@ export function NoteSegments(props: Props) {
           重新选择
         </button>
         <button
-          disabled={!selected.size}
+          disabled={busy || !selected.size}
           onClick={() => {
-            pick(new Map())
-            report('已清空各段勾选。')
+            choose({ picked: new Set(), notice: '已清空各段勾选。' })
           }}
         >
           清空选择

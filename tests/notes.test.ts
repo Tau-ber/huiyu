@@ -1,4 +1,5 @@
 import test from 'node:test'
+import { indexNotes, keepAfterAppend } from '../src/shared/note-index'
 import assert from 'node:assert/strict'
 import { parseNotes, noteProblem, noteOrigin, acceptsNote, sources } from '../src/shared/notes'
 
@@ -157,13 +158,20 @@ test('日期和容量边界，超限或文件错误时整批拒绝', () => {
   assert.equal(acceptsNote('OpenClaw', '2026-02-29.md'), false)
   const max = Array.from({ length: 120 }, (_, i) => '笔记' + i).join('\n')
   assert.equal(parseNotes('OpenClaw', [{ name, body: max }]).notes.at(-1)?.day, '2024-02-29')
+  assert.equal(
+    parseNotes('Codex', [
+      { name, body: max },
+      { name, body: '下一段' },
+    ]).notes.length,
+    121,
+  )
   assert.throws(
     () =>
-      parseNotes('Codex', [
-        { name, body: max },
-        { name, body: '超限' },
-      ]),
-    /多份笔记/,
+      parseNotes(
+        'Codex',
+        Array.from({ length: 21 }, () => ({ name, body: max })),
+      ),
+    /20 份/,
   )
   for (const body of ['---\n未结束', '二进制\0'])
     assert.throws(() =>
@@ -225,4 +233,44 @@ test('单份长笔记完整解析，跨段保留日期、原行号和过滤状�
     assert.throws(() => read(lines.join('\n') + '\0'))
     assert.throws(() => read('---\ntype: instruction\n---\n' + lines.join('\n')))
   }
+})
+
+test('多份笔记超过120条后仍按文件重置日期、行号和过滤状态，末文件规则不放行', () => {
+  const name = 'MEMORY.md'
+  const first = { name, body: '# 2026-06-18\n' + '正文\n'.repeat(121) + '~~~\n隐藏' }
+  const index = { name, body: '[索引](a.md)' }
+  const tail = { name, body: '单独一行\n# 2026-06-20\n结束' }
+  for (const source of sources) {
+    const files = [first, index, tail]
+    const { notes } = parseNotes(source, files)
+    assert.equal(notes.length, 123)
+    assert.deepEqual(
+      notes.slice(-3).map((r) => [r.fileIndex, r.line, r.day]),
+      [
+        [0, 122, '2026-06-18'],
+        [2, 1, ''],
+        [2, 3, '2026-06-20'],
+      ],
+    )
+    assert.throws(
+      () => parseNotes(source, [...files, { name, body: '---\ntype: instruction\n---\n拒绝' }]),
+      /规则/,
+    )
+  }
+})
+
+test('改稿与原文连接两组，追加仅撤掉直接命中的勾选，改选不连带取消间接重复项', () => {
+  const row = (original: string, text = original) => ({ original, text })
+  const before = [row('原文', '改稿'), row('保留'), row('我叫小竹'), row('书签', 'ABC')]
+  const added = [row('原 文。'), row('改稿！'), row('叫我小竹'), row('Ａｂｃ'), row('另一份')]
+  const selected = new Set([0, 1, 2, 3])
+  assert.deepEqual(keepAfterAppend(before, selected, added), new Set([1]))
+  assert.deepEqual(keepAfterAppend(before, selected, [added[1]]), new Set([1, 2, 3]))
+  assert.equal(selected.size, 4)
+  const index = indexNotes([...before, ...added])
+  assert.deepEqual(index.related(5), [0, 4, 5])
+  assert.deepEqual(index.replacements(4, new Set([0, 1, 5])), [0])
+  assert.deepEqual(index.replacements(0, new Set([1, 4, 5])), [4, 5])
+  assert.equal(index.duplicates(2), true)
+  assert.equal(index.duplicates(8), false)
 })

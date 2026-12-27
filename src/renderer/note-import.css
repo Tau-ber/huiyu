@@ -180,3 +180,22 @@ dialog[aria-label='导入记忆笔记'] .note-scroll {
 .note-segments label {
   cursor: pointer;
 }
+.note-segment-source select {
+  flex: 1;
+  min-width: 0;
+  padding: 6px 8px;
+  font-size: 13px;
+  text-overflow: ellipsis;
+}
+.note-segment-source button {
+  color: var(--green);
+  padding: 6px;
+  white-space: nowrap;
+}
+.note-segment-source {
+  gap: 8px;
+}
+.note-segments .note-match small {
+  min-width: 0;
+  flex: 1;
+}

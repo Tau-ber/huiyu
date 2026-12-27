@@ -12,7 +12,8 @@ import {
 } from '../shared/notes'
 import { Modal, useApp } from './ui'
 import { NoteSegments } from './NoteSegments'
-import { NotePreview } from './NotePreview'
+import { NotePreview, useNoteChoice } from './NotePreview'
+import { keepAfterAppend } from '../shared/note-index'
 import './note-import.css'
 
 export function NoteImport() {
@@ -36,6 +37,8 @@ function NoteDialog({ close }: { close: () => void }) {
   const file = useRef<HTMLInputElement>(null)
   const [source, change] = useState<NoteSource>('Codex')
   const [data, preview] = useState<Selection>()
+  const selection = useNoteChoice()
+  const choose = selection[1]
   const [problem, warn] = useState('')
   const [message, report] = useState('')
   const [busy, work] = useState(false)
@@ -69,6 +72,7 @@ function NoteDialog({ close }: { close: () => void }) {
   }, [s.memories])
   function reset() {
     preview(undefined)
+    choose({ picked: new Set(), notice: '' })
     warn('')
     report('')
     ask('')
@@ -101,8 +105,16 @@ function NoteDialog({ close }: { close: () => void }) {
         ...(data?.notes ?? []),
         ...parsed.notes.map((row) => ({ ...row, fileIndex: row.fileIndex + offset })),
       ]
-      if (count > 1 && notes.length > maxNotes)
-        throw Error('多份笔记合计最多 120 条。请单独选择长笔记，分段挑选。')
+      if (data && notes.length > maxNotes) {
+        choose((old) => {
+          const picked = keepAfterAppend(data.notes, old.picked, parsed.notes)
+          const notice =
+            picked.size === old.picked.size
+              ? '已追加笔记，原勾选保留。可按文件筛选。'
+              : '追加后发现重复，已取消相关勾选，请重新核对。'
+          return { picked, notice }
+        })
+      }
       preview({ count, bytes, notes, skipped: (data?.skipped ?? 0) + parsed.skipped })
     } catch (e) {
       warn(e instanceof Error ? e.message : '读取失败，请重试。')
@@ -226,6 +238,11 @@ function NoteDialog({ close }: { close: () => void }) {
         </div>
       ) : data && data.notes.length > maxNotes ? (
         <NoteSegments
+          key={data.count}
+          count={data.count}
+          update={(notes) => preview({ ...data, notes })}
+          selection={selection}
+          append={() => file.current?.click()}
           data={data}
           source={source}
           person={person}
@@ -236,6 +253,7 @@ function NoteDialog({ close }: { close: () => void }) {
         />
       ) : data ? (
         <NotePreview
+          selection={selection}
           data={data}
           update={(notes) => preview({ ...data, notes })}
           append={() => file.current?.click()}
@@ -272,7 +290,8 @@ function NoteDialog({ close }: { close: () => void }) {
             <small>UTF-8 · 最多 20 份，合计 512 KB · 每批最多导入 120 条</small>
           </div>
           <small>
-            单独选择一份长笔记可分段挑选。每行正文一条，仅在本机预览。多份笔记可在预览中按文件指定来源。请移除敏感信息，导入后需手动启用才会用于对话。要更换角色，请先关闭窗口，在左侧选择角色。
+            每行正文一条，合计超过 120
+            条可分段挑选。仅在本机预览，可按文件指定来源。请移除敏感信息，导入后需手动启用才会用于对话。要更换角色，请先关闭窗口，在左侧选择角色。
           </small>
         </>
       )}

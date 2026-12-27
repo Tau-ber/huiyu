@@ -561,6 +561,261 @@ async function verifySegments() {
   console.log('通过 · 重启核对原角色，撤销只删未改项，保留改后笔记与旧批次')
 }
 
+async function verifyFiles() {
+  const original = await snapshot()
+  await close()
+  await q('.person').first().click()
+  await visible(q('.who').getByText(/白龙星遥/))
+  const other = await snapshot()
+  assert.notEqual(other.person, original.person)
+  await q('.person').nth(2).click()
+  await visible(q('.who').getByText(/小满/))
+  await open()
+  const ready = () => visible(panel().locator('[aria-label="分段预览"][aria-busy="false"]'))
+  const reviewed = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+  const cancel = async () => {
+    await page.keyboard.press('Escape')
+    await panel().waitFor({ state: 'hidden' })
+    assert.deepEqual((await snapshot()).memories, original.memories)
+  }
+  const append = async (body) => {
+    const chooser = page.waitForEvent('filechooser')
+    await click('追加文件')
+    await (
+      await chooser
+    ).setFiles({ name: 'MEMORY.md', mimeType: 'text/markdown', buffer: Buffer.from(body) })
+  }
+  const file = (day, n) => [
+    '2026-06-' + day + '.md',
+    Array.from({ length: n }, (_, i) => '旅行 ' + day + ' ' + (i + 1)).join('\n'),
+  ]
+  for (const source of ['Codex', 'Claude Code', 'OpenClaw']) {
+    await start()
+    await click(source)
+    await upload(file(18, 60), file(20, 60))
+    await choose(120).check()
+    await click('重新选择')
+    await upload(file(18, 60), file(20, 61))
+    await ready()
+    await click('选本段无冲突项')
+    await visible(named('核对已选 120 / 120'))
+    await click('末条')
+    await ready()
+    await choose(121).click()
+    assert.ok(!(await choose(121).isChecked()))
+    await visible(panel().getByText(/一次最多 120/))
+    await click('清空选择')
+    await choose(121).check()
+    await click('核对已选 1 / 120')
+    await reviewed()
+    assert.equal(await panel().getByLabel('第 1 条内容').inputValue(), '旅行 20 61')
+    assert.equal(
+      await panel().locator('.note-location').innerText(),
+      '第 1 条 · ' + source + ' · 文件 2 · 第 61 行',
+    )
+    await visible(panel().getByText('2026-06-20', { exact: true }))
+    await cancel()
+  }
+  console.log('通过 · 三来源合选 60+60 与 60+61，满额不越限，末条日期、来源、行号正确，取消无写入')
+
+  await app.close()
+  await launch()
+  await open()
+  assert.deepEqual((await snapshot()).memories, original.memories)
+  const name = 'MEMORY.md'
+  const body1 = '# 2026-06-18\n晨读\n集邮\n[索引](另一份.md)'
+  const body2 = [
+    '## 2026-06-20',
+    '看展。',
+    ...Array.from({ length: 117 }, (_, i) => '活动 ' + (i + 1)),
+    '散步',
+  ].join('\n')
+  const body3 = '# 2026-06-22\n集邮。\n散步。\n整理相册'
+  const from = (i) => panel().getByLabel('文件 ' + i + ' 的来源')
+  const filter = panel().getByLabel('筛选文件')
+  const filler = Array.from({ length: 119 }, (_, i) => '标本 ' + i).join('\n')
+  await start()
+  await upload([name, '我喜欢蓝莓\n' + filler], [name, '我讨厌蓝莓'])
+  await ready()
+  await choose(1).check()
+  await click('末条')
+  await choose(121).check()
+  await click('文件来源')
+  await from(1).selectOption('OpenClaw')
+  await click('返回预览')
+  await ready()
+  assert.ok(await named('文件来源').evaluate((el) => document.activeElement === el))
+  await click('首段')
+  await choose(1).check()
+  await click('核对已选 2 / 120')
+  await reviewed()
+  await visible(named('确认导入 0 条'))
+  await choose(1).check()
+  await click('文件来源')
+  await from(2).selectOption('Claude Code')
+  await click('返回预览')
+  await reviewed()
+  assert.ok(await choose(1).isChecked())
+  await cancel()
+  await start()
+  await upload([name, '空行\n读书'])
+  await panel().getByLabel('第 1 条内容').fill('读\n书')
+  await reviewed()
+  await append(filler)
+  await ready()
+  assert.ok(await choose(1).isDisabled())
+  await click('选本段无冲突项')
+  assert.ok(await choose(2).isChecked())
+  await click('恢复原文')
+  await ready()
+  assert.ok((await choose(1).isEnabled()) && (await choose(2).isChecked()))
+  await cancel()
+  console.log('通过 · 多文件换源保留其他文件已复核的冲突选择和键盘焦点，不可用改稿不占重复项')
+
+  await start()
+  await upload([name, body1])
+  await panel().getByLabel('第 1 条内容').fill('周六晨读')
+  await panel().getByLabel('第 2 条内容').fill('看展')
+  await reviewed()
+  await click('选择无冲突项')
+  await visible(named('确认导入 2 条'))
+  await shot('multi-start')
+  await append(body2)
+  await ready()
+  await visible(panel().getByText(/追加后发现重复/))
+  assert.ok((await choose(1).isChecked()) && !(await choose(2).isChecked()))
+  assert.equal(await panel().locator('#body-0').innerText(), '周六晨读')
+  assert.equal(await panel().locator('#body-1').innerText(), '看展')
+  await shot('multi-append')
+  await choose(3).check()
+  await click('末条')
+  await choose(121).check()
+  await click('文件来源')
+  await from(2).selectOption('Claude Code')
+  await click('返回预览')
+  await ready()
+  await visible(named('核对已选 1 / 120'))
+  assert.ok(!(await choose(121).isChecked()))
+  await choose(121).check()
+  await click('首段')
+  await ready()
+  assert.ok(!(await choose(3).isChecked()) && (await choose(1).isChecked()))
+  await choose(3).check()
+  for (const [bad, why] of [
+    ['---\ntype: rule\n---\n跳过', /规则/],
+    ['[索引](x.md)', /没有可预览/],
+    ['x'.repeat(524288), /512 KB/],
+  ]) {
+    await append(bad)
+    await visible(panel().getByRole('alert').filter({ hasText: why }))
+    await visible(named('核对已选 3 / 120'))
+    assert.equal(await panel().locator('#body-0').innerText(), '周六晨读')
+  }
+  await append(body3)
+  await ready()
+  await visible(named('核对已选 2 / 120'))
+  await click('文件来源')
+  await from(3).selectOption('OpenClaw')
+  assert.equal(await from(2).inputValue(), 'Claude Code')
+  await shot('multi-sources')
+  await click('返回预览')
+  await filter.selectOption('2')
+  await ready()
+  assert.equal(await panel().locator('.note-row').count(), 3)
+  await choose(122).check()
+  await shot('multi-filter')
+  await click('对照第 122 条的重复项')
+  await ready()
+  assert.equal(await panel().locator('.note-row').count(), 3)
+  assert.ok((await choose(3).isChecked()) && (await choose(122).isChecked()))
+  await shot('multi-group', 1180, 900)
+  await choose(2).press('Space')
+  assert.ok(!(await choose(3).isChecked()) && !(await choose(122).isChecked()))
+  await visible(named('核对已选 2 / 120'))
+  await shot('multi-small', 720, 550)
+  await choose(3).check()
+  await choose(122).check()
+  await click('完成对照')
+  await ready()
+  assert.equal(await filter.inputValue(), '2')
+  await click('核对已选 3 / 120')
+  await reviewed()
+  await click('文件来源')
+  await from(2).selectOption('Codex')
+  await click('返回预览')
+  await reviewed()
+  assert.ok(!(await choose(2).isChecked()))
+  await click('返回分段')
+  await filter.selectOption('1')
+  await ready()
+  await visible(panel().locator('#file-120').filter({ hasText: 'Codex' }))
+  await click('文件来源')
+  await from(2).selectOption('Claude Code')
+  await click('返回预览')
+  await ready()
+  await choose(3).check()
+  await click('核对已选 3 / 120')
+  await reviewed()
+  await shot('multi-review', 1180, 850)
+  assert.deepEqual(await panel().locator('.note-location').allTextContents(), [
+    '第 1 条 · Codex · 文件 1 · 第 2 行',
+    '第 2 条 · Claude Code · 文件 2 · 第 2 行',
+    '第 3 条 · OpenClaw · 文件 3 · 第 2 行',
+  ])
+  assert.deepEqual((await snapshot()).memories, original.memories)
+  await accept(3)
+  await click('完成')
+  const saved = (await snapshot()).memories
+  const added = saved.slice(original.memories.length)
+  assert.deepEqual(
+    added.map((m) => [m.text, m.origin]),
+    [
+      ['周六晨读', 'Codex · 2026-06-18'],
+      ['看展。', 'Claude Code · 2026-06-20'],
+      ['集邮。', 'OpenClaw · 2026-06-22'],
+    ],
+  )
+  assert.ok(added.every((m) => !m.enabled && m.importBatch.id === added[0].importBatch.id))
+  console.log(
+    '通过 · 两次追加、保留改稿、失败保留现场、同名三文件跨段改来源和直接重复改选，一批只写三条且停用',
+  )
+  await close()
+  await app.close()
+  await launch()
+  await open()
+  assert.equal((await snapshot()).person, original.person)
+  assert.deepEqual((await snapshot()).memories, saved)
+  await close()
+  await q('.person').first().click()
+  await visible(q('.who').getByText(/白龙星遥/))
+  assert.deepEqual((await snapshot()).memories, other.memories)
+  await q('.person').nth(2).click()
+  await visible(q('.who').getByText(/小满/))
+  await open()
+  await mem('集邮。').getByTitle('编辑记忆').click()
+  await q('.bond-editor textarea').fill('周日集邮')
+  await click('保存记忆')
+  await visible(mem('周日集邮'))
+  await start()
+  await panel()
+    .getByText(/^导入记录/)
+    .click()
+  await panel()
+    .locator('.note-row')
+    .filter({ hasText: 'Codex、Claude Code、OpenClaw' })
+    .getByText('撤销这批')
+    .click()
+  assert.deepEqual(await panel().locator('.note-removals li').allTextContents(), ['周六晨读', '看展。'])
+  await shot('multi-undo')
+  await click('确认撤销 2 条')
+  await visible(panel().getByText(/已撤销 2 条/))
+  const kept = (await snapshot()).memories
+  assert.deepEqual(kept.slice(0, -1), original.memories)
+  assert.equal(kept.at(-1).text, '周日集邮')
+  assert.equal(kept.at(-1).origin, 'OpenClaw · 2026-06-22')
+  console.log('通过 · 取消重启未写入，确认重启核对角色隔离与日期，撤销仅删除两条，保留改后项与原先记忆')
+}
+
 try {
   await launch()
   const original = await snapshot()
@@ -715,6 +970,8 @@ try {
   await verifyChoice()
   await click('完成')
   await verifySegments()
+  await click('完成')
+  await verifyFiles()
   assert.deepEqual(errors, [])
 } finally {
   await app?.close()
