@@ -104,7 +104,7 @@ export function NotePreview({
   for (const row of rows) if (!files.has(row.fileIndex)) files.set(row.fileIndex, row)
   const mixed = new Set(rows.map((r) => r.source ?? source)).size > 1
 
-  // File name, picker position and physical line number stay in this dialog.
+  // Checks need no location. Never forward the file name, even on confirmation.
   const notes = useMemo(
     () =>
       rows.map(({ original, text, day, source: origin }) => ({
@@ -187,7 +187,11 @@ export function NotePreview({
   }
 
   const automatic = checks?.flatMap((c, i) => (c.blocked || c.conflict || c.duplicates ? [] : [i])) ?? []
-  const selected = notes.filter((_, i) => picked.has(i) && checks && !checks[i].blocked)
+  const selected = notes.flatMap((note, i) =>
+    picked.has(i) && checks && !checks[i].blocked
+      ? [{ ...note, position: { fileNumber: rows[i].fileIndex + 1, line: rows[i].line } }]
+      : [],
+  )
   if (view === 'files')
     return <NoteFiles files={files} source={source} setSource={setSource} finish={finish} />
 
@@ -387,7 +391,7 @@ export function NoteFiles({
           </label>
         ))}
       </div>
-      <small>更改来源会取消该文件内的勾选。文件序号和行号仅用于本次核对。</small>
+      <small>更改来源会取消该文件内的勾选。确认后可在本机查看批内文件序号和原行号。</small>
       <div className="row end">
         <button className="primary" autoFocus onClick={finish}>
           返回预览

@@ -140,6 +140,36 @@ dialog[aria-label='导入记忆笔记'] .note-scroll {
     margin: 0;
   }
 }
+.memory .bond-link {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.note-origins {
+  list-style: none;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  max-height: min(34vh, 300px);
+  overscroll-behavior: contain;
+  margin: 0;
+  padding: 0 12px;
+  border-radius: 9px;
+  background: var(--mist);
+}
+.note-origins li {
+  padding: 9px 0;
+}
+.note-origins li[aria-current='true'] {
+  border-left: 3px solid var(--green);
+  padding-left: 9px;
+}
+.note-origins li + li {
+  border-top: 1px solid var(--line);
+}
+.note-origins small {
+  display: block;
+  color: var(--green);
+  margin-bottom: 3px;
+}
 .note-removals {
   max-height: 135px;
   overflow: auto;

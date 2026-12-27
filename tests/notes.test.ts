@@ -160,7 +160,7 @@ test('规则正文不占候选名额，不参与跨文件查重，索引仍单�
   assert.ok(results.notes.every((n) => n.fileIndex === 0))
 })
 
-test('同名文件保留选择序号和物理行号，仅供预览区分来源', () => {
+test('同名文件保留选择序号和物理行号，跳过资料栏和空行不改原位置', () => {
   const name = 'MEMORY.md'
   const { notes } = parseNotes('Codex', [
     { name, body: '---\r\ndate: 2026-06-01\r\n---\r\n\r\n- 看海\r\n# 其他\r\n- 看海' },

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { indexNotes } from '../shared/note-index'
-import { maxNotes, type NoteCheck, type NoteSource } from '../shared/notes'
+import { maxNoteFiles, maxNotes, type NoteCheck, type NoteSource } from '../shared/notes'
 import { NotePreview, NoteFiles, type PreviewProps, type SelectionState } from './NotePreview'
 
 type Props = PreviewProps & { append: () => void; count: number; selection: SelectionState }
@@ -221,7 +221,7 @@ export function NoteSegments(props: Props) {
           </button>
         )}
         {!comparing && (
-          <button disabled={busy || count >= 20} onClick={append}>
+          <button disabled={busy || count >= maxNoteFiles} onClick={append}>
             追加文件
           </button>
         )}

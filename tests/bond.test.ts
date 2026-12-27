@@ -414,6 +414,81 @@ test('导入在事务内复查，失效或第二行写入失败时不留下半�
   assert.deepEqual(h.store.all('SELECT * FROM note_imports'), [])
 })
 
+test('位置必须是完整有界的整数对，预览不写，位置写入中断时整批回滚', async (t) => {
+  const h = fixture(t)
+  const c = { person: h.state().person, source: 'Codex' as const }
+  const first = { ...note('第一条'), position: { fileNumber: 1, line: 1 } }
+  const second = { ...note('第二条'), position: { fileNumber: 20, line: 524288 } }
+  for (const position of [
+    null,
+    {},
+    { fileNumber: 1 },
+    { line: 2 },
+    ...[0, -1, 1.5, NaN, Infinity, '2', 21].map((fileNumber) => ({ fileNumber, line: 2 })),
+    ...[0, -1, 1.5, NaN, Infinity, '3', 524289].map((line) => ({ fileNumber: 2, line })),
+  ]) {
+    for (const op of ['checkNotes', 'importNotes'] as const) {
+      const invalid = { ...second, position } as typeof second
+      assert.match((await h.engine.run({ ...c, op, notes: [first, invalid] })).error!, /位置无效/)
+    }
+  }
+  const notes = [first, second]
+  await h.run({ ...c, op: 'checkNotes', notes })
+  assert.deepEqual(h.store.all('SELECT * FROM note_positions'), [])
+  h.store.db.exec(
+    "CREATE TRIGGER stop_position BEFORE INSERT ON note_positions WHEN NEW.file_number=20 BEGIN SELECT RAISE(ABORT,'位置写入中断'); END;",
+  )
+  assert.match((await h.engine.run({ ...c, op: 'importNotes', notes })).error!, /位置写入中断/)
+  for (const table of ['memories', 'memory_meta', 'note_imports', 'note_positions'])
+    assert.deepEqual(h.store.all('SELECT * FROM ' + table), [])
+  h.store.db.exec('DROP TRIGGER stop_position')
+  await h.run({ ...c, op: 'importNotes', notes })
+  h.restart()
+  const saved = h.state().memories
+  assert.deepEqual(
+    saved.map((m) => m.importBatch?.position),
+    notes.map((n) => n.position),
+  )
+  await h.run({ op: 'deleteMemory', id: saved[1].id })
+  assert.equal(h.store.all('SELECT * FROM note_positions').length, 1)
+  await h.run({ op: 'undoNotes', person: c.person, batch: saved[0].importBatch!.id })
+  assert.deepEqual(h.store.all('SELECT * FROM note_positions'), [])
+  assert.deepEqual(h.store.all('PRAGMA foreign_key_check'), [])
+})
+
+test('旧批次无位置表时升级不猜测，混合新旧批次撤销后只保留编辑项的原位置', async (t) => {
+  const h = fixture(t)
+  const person = h.state().person
+  const c = { person, op: 'importNotes' as const, source: 'OpenClaw' as const }
+  await h.run({ ...c, notes: [note('旧批次')] })
+  const prior = h.state().memories[0]
+  h.store.db.exec('DROP TABLE note_positions')
+  h.restart()
+  assert.deepEqual(h.state().memories, [prior])
+  assert.equal(prior.importBatch?.position, undefined)
+  const position = { fileNumber: 3, line: 91 }
+  await h.run({
+    ...c,
+    notes: [
+      { ...note('改稿', '未存原稿'), position },
+      { ...note('撤销项'), position: { fileNumber: 3, line: 95 } },
+    ],
+  })
+  const edited = h.state().memories[1]
+  await h.run({ op: 'memory', person, ...edited, text: '后改稿' })
+  h.restart()
+  await h.run({ op: 'undoNotes', person, batch: edited.importBatch!.id })
+  const saved = h.state().memories
+  assert.deepEqual(
+    saved.map((m) => m.text),
+    ['旧批次', '后改稿'],
+  )
+  assert.deepEqual(saved[1].importBatch, { ...edited.importBatch, changed: true, position })
+  assert.equal(h.store.all('SELECT * FROM note_positions').length, 1)
+  await h.run({ op: 'undoNotes', person, batch: prior.importBatch!.id })
+  assert.deepEqual(h.state().memories, [saved[1]])
+})
+
 test('原文和改稿都去重，重启后按角色与批次撤销，不影响原有及改过又改回的记忆', async (t) => {
   const h = fixture(t),
     { run, state } = h
@@ -480,8 +555,14 @@ test('隔离 HTTP 服务核对导入项停用、显式启用、暂停、会话�
     form: { name: 'mock', model: 'mock-chat', baseUrl: 'http://127.0.0.1:' + addr.port + '/v1' },
   })
   await run({ op: 'limit', limit: 0 })
-  await run({ op: 'importNotes', source: 'Codex', person, notes: [note('我喜欢桔梗'), note('我喜欢紫藤')] })
+  await run({
+    op: 'importNotes',
+    source: 'Codex',
+    person,
+    notes: [{ ...note('我喜欢桔梗'), position: { fileNumber: 17, line: 519732 } }, note('我喜欢紫藤')],
+  })
   const original = state().memories[0]
+  assert.equal(original.importBatch?.position?.line, 519732)
   async function verify(included: boolean) {
     const { service, room } = state()
     const cmd = { op: 'send', service, room, text: '你好', inspect: true } as const
@@ -496,7 +577,10 @@ test('隔离 HTTP 服务核对导入项停用、显式启用、暂停、会话�
     assert.equal(sent[0].content, review.system)
     assert.equal(sent[0].content.includes('桔梗'), included)
     if (included) assert.match(sent[0].content, /导入资料.*"我喜欢桔梗"/)
-    assert.doesNotMatch(JSON.stringify(sent), /Codex|2026-06-18|紫藤|importBatch/)
+    assert.doesNotMatch(
+      JSON.stringify(requests.at(-1)),
+      /Codex|2026-06-18|紫藤|importBatch|fileNumber|519732/,
+    )
   }
   await verify(false)
   await run({ op: 'memory', person, ...original, enabled: true })

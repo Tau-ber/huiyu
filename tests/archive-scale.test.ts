@@ -236,11 +236,17 @@ test('角色备份保留导入来源和启用状态，不复制撤销权限、�
     op: 'importNotes',
     source: 'Claude Code',
     person,
-    notes: notes.map(({ original, text, day }) => ({ original, text, day })),
+    notes: notes.map(({ original, text, day, fileIndex, line }) => ({
+      original,
+      text,
+      day,
+      position: { fileNumber: fileIndex + 1, line },
+    })),
   })
   assert.equal(r.error, undefined)
   const { importBatch } = r.state.memories[0]
   assert.ok(importBatch)
+  assert.deepEqual(importBatch.position, { fileNumber: 1, line: 2 })
   assert.deepEqual(
     r.state.memories.map((m) => m.origin),
     ['Claude Code · 2026-06-18', 'Claude Code'],
@@ -248,6 +254,7 @@ test('角色备份保留导入来源和启用状态，不复制撤销权限、�
   assert.equal((await run({ ...base, action: 'backup' })).error, undefined)
   const raw = readFileSync(path, 'utf8')
   assert.ok(!raw.includes(importBatch.id) && !raw.includes('原稿不导出'))
+  assert.doesNotMatch(raw, /fileNumber|note_positions|importBatch|topic\.md|"position"/)
   const copy = await run({ ...base, action: 'restore', token: (await preview()).token })
   assert.equal(copy.error, undefined)
   assert.notEqual(copy.state.person, person)

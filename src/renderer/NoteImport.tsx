@@ -1,10 +1,14 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { FileArrowUp, ArrowCounterClockwise, Files } from '@phosphor-icons/react'
 import {
   acceptsNote,
   examples,
+  maxNoteBytes,
+  maxNoteFiles,
   maxNotes,
+  notePositionLabel,
+  type Batch,
   parseNotes,
   sources,
   type NoteSource,
@@ -15,6 +19,54 @@ import { NoteSegments } from './NoteSegments'
 import { NotePreview, useNoteChoice } from './NotePreview'
 import { keepAfterAppend } from '../shared/note-index'
 import './note-import.css'
+
+function BatchOrigins({ id, current }: { id: string; current?: string }) {
+  const { s } = useApp()
+  const active = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    const frame = requestAnimationFrame(() => active.current?.scrollIntoView({ block: 'center' }))
+    return () => cancelAnimationFrame(frame)
+  }, [current])
+  return (
+    <ul className="note-origins" aria-label="本批记忆来源" tabIndex={0}>
+      {s.memories
+        .filter((m) => m.importBatch?.id === id)
+        .map((m) => (
+          <li key={m.id} ref={m.id === current ? active : undefined} aria-current={m.id === current}>
+            <small>
+              {m.id === current && '当前条目 · '}
+              {m.origin} · {notePositionLabel(m.importBatch?.position)}
+              {m.importBatch?.changed && ' · 已改动'}
+            </small>
+            <div>{m.text}</div>
+          </li>
+        ))}
+    </ul>
+  )
+}
+
+export function NoteBatchLink({ batch, current }: { batch: Batch; current: string }) {
+  const [open, show] = useState(false)
+  return (
+    <>
+      <button className="bond-link" onClick={() => show(true)}>
+        查看本批
+      </button>
+      {open &&
+        createPortal(
+          <Modal title="本批来源" close={() => show(false)}>
+            <small>
+              导入于 {new Date(batch.at).toLocaleString('zh-CN', { hour12: false })} ·
+              仅显示本批仍保留的记忆
+            </small>
+            <BatchOrigins id={batch.id} current={current} />
+            <small>文件按本次选择和追加的顺序编号。行号指向导入时的笔记，列表显示当前正文。</small>
+          </Modal>,
+          document.body,
+        )}
+    </>
+  )
+}
 
 export function NoteImport() {
   const [open, show] = useState(false)
@@ -43,6 +95,7 @@ function NoteDialog({ close }: { close: () => void }) {
   const [message, report] = useState('')
   const [busy, work] = useState(false)
   const [undo, ask] = useState('')
+  const [expanded, expand] = useState('')
   const [history, showHistory] = useState(false)
   const lock = useRef(false)
   const batches = useMemo(() => {
@@ -71,6 +124,7 @@ function NoteDialog({ close }: { close: () => void }) {
     return Array.from(rows).reverse()
   }, [s.memories])
   function reset() {
+    expand('')
     preview(undefined)
     choose({ picked: new Set(), notice: '' })
     warn('')
@@ -85,7 +139,7 @@ function NoteDialog({ close }: { close: () => void }) {
       const offset = data?.count ?? 0
       const count = offset + files.length
       const bytes = files.reduce((total, f) => total + f.size, data?.bytes ?? 0)
-      if (count > 20 || bytes > 512 * 1024) throw Error('一次最多 20 份笔记，合计 512 KB。')
+      if (count > maxNoteFiles || bytes > maxNoteBytes) throw Error('一次最多 20 份笔记，合计 512 KB。')
       if (!files.every((f) => acceptsNote(source, f.name)))
         throw Error('请检查来源和文件名。不支持规则文件或会话日志。')
       const input = []
@@ -215,18 +269,34 @@ function NoteDialog({ close }: { close: () => void }) {
                 <strong>{[...b.names].join('、')}</strong>
                 <small>{new Date(b.at).toLocaleString('zh-CN', { hour12: false })}</small>
               </div>
-              <p className="clip">{b.sample}</p>
-              <div className="row spread">
-                <small>
+              {expanded !== id && <p className="clip">{b.sample}</p>}
+              <div className="row wrap">
+                <small className="grow">
                   可撤销 {b.available} 条 · 已改动 {b.changed} 条
                 </small>
+                {id !== undo && (
+                  <button
+                    disabled={busy}
+                    aria-expanded={expanded === id}
+                    onClick={() => expand(expanded === id ? '' : id)}
+                  >
+                    {expanded === id ? '收起来源' : '查看来源'}
+                  </button>
+                )}
                 {id !== undo && b.available > 0 && (
-                  <button disabled={busy} onClick={() => ask(id)}>
+                  <button
+                    disabled={busy}
+                    onClick={() => {
+                      expand('')
+                      ask(id)
+                    }}
+                  >
                     <ArrowCounterClockwise />
                     撤销这批
                   </button>
                 )}
               </div>
+              {expanded === id && <BatchOrigins id={id} />}
               {id === undo && (
                 <>
                   <ol className="note-removals" aria-label="将移除的记忆">
@@ -304,7 +374,7 @@ function NoteDialog({ close }: { close: () => void }) {
           </div>
           <small>
             每行正文一条，合计超过 120
-            条可分段挑选。仅在本机预览，可按文件指定来源。请移除敏感信息，导入后需手动启用才会用于对话。要更换角色，请先关闭窗口，在左侧选择角色。
+            条可分段挑选。仅在本机预览，可按文件指定来源。确认后本机保留文件序号和原行号，不保存文件名或路径。请移除敏感信息，导入后需手动启用才会用于对话。要更换角色，请先关闭窗口，在左侧选择角色。
           </small>
         </>
       )}

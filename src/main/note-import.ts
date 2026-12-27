@@ -1,5 +1,14 @@
 import { randomUUID } from 'node:crypto'
-import { maxNotes, noteProblem, sources, validDay, type NoteCommand, type NoteCheck } from '../shared/notes'
+import {
+  maxNoteBytes,
+  maxNoteFiles,
+  maxNotes,
+  noteProblem,
+  sources,
+  validDay,
+  type NoteCommand,
+  type NoteCheck,
+} from '../shared/notes'
 import { guessCategory } from '../shared/bond'
 import { conflicts } from '../shared/changes'
 import { getMemories, memoryHash } from './bond'
@@ -55,6 +64,19 @@ export function importNotes(s: Store, c: NoteCommand) {
       )
       check(!item.day || validDay(item.day), '日期无效。')
       check(item.source === undefined || sources.includes(item.source), '来源无效。')
+      const p = item.position
+      // Older clients omit the entire pair. A nonempty line requires at least one byte.
+      if (p !== undefined)
+        check(
+          p &&
+            Number.isInteger(p.fileNumber) &&
+            p.fileNumber >= 1 &&
+            p.fileNumber <= maxNoteFiles &&
+            Number.isInteger(p.line) &&
+            p.line >= 1 &&
+            p.line <= maxNoteBytes,
+          '笔记位置无效，请重新选择文件。',
+        )
       const text = item.text.trim(),
         category = guessCategory(text)
       let blocked = noteProblem(item.original) || noteProblem(item.text)
@@ -105,12 +127,14 @@ export function importNotes(s: Store, c: NoteCommand) {
         'INSERT INTO memory_meta(id,category,pinned,updated,origin) VALUES(?,?,0,?,?)',
       )
       const track = s.db.prepare('INSERT INTO note_imports(id,batch,at,original) VALUES(?,?,?,?)')
+      const locate = s.db.prepare('INSERT INTO note_positions(id,file_number,physical_line) VALUES(?,?,?)')
       for (const n of notes) {
         const id = randomUUID(),
           text = n.text.trim()
         add.run(id, person, text)
         meta.run(id, guessCategory(text), at, (n.source ?? source) + (n.day ? ' · ' + n.day : ''))
         track.run(id, batch, at, memoryHash(n.original))
+        if (n.position) locate.run(id, n.position.fileNumber, n.position.line)
       }
       return { message: '已导入 ' + notes.length + ' 条，默认停用。' }
     },

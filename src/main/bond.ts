@@ -27,6 +27,12 @@ export function initBond(s: Store) {
       batch TEXT NOT NULL, at INTEGER NOT NULL, original TEXT NOT NULL, changed INTEGER NOT NULL DEFAULT 0
     );
     CREATE INDEX IF NOT EXISTS note_batch ON note_imports(batch);
+    -- Earlier imports have no position. Never infer one from row order.
+    CREATE TABLE IF NOT EXISTS note_positions (
+      id TEXT PRIMARY KEY NOT NULL REFERENCES note_imports(id) ON DELETE CASCADE,
+      file_number INTEGER NOT NULL CHECK(file_number BETWEEN 1 AND 20),
+      physical_line INTEGER NOT NULL CHECK(physical_line BETWEEN 1 AND 524288)
+    );
     -- All user edits (also category and pin edits) pass through storeMemory.
     -- Never re-arm undo when a later edit happens to restore the original text.
     CREATE TRIGGER IF NOT EXISTS protect_import AFTER UPDATE OF text,enabled ON memories
@@ -67,6 +73,8 @@ export function getMemories(s: Store): Memory[] {
         batch: string | null
         importedAt: number | null
         changed: number | null
+        fileNumber: number | null
+        physicalLine: number | null
         line: string | null
         room: string | null
         title: string
@@ -76,25 +84,49 @@ export function getMemories(s: Store): Memory[] {
       }
     >(
       `SELECT m.id, m.text, m.enabled, x.category, x.pinned, x.updated, x.origin, ni.batch, ni.at importedAt, ni.changed,
-        l.id line,r.id room,r.title,r.mode,l.time,l.role
+        np.file_number fileNumber, np.physical_line physicalLine, l.id line,r.id room,r.title,r.mode,l.time,l.role
     FROM memories m LEFT JOIN memory_meta x ON x.id=m.id
       LEFT JOIN note_imports ni ON ni.id=m.id
+      LEFT JOIN note_positions np ON np.id=ni.id
       LEFT JOIN memory_source link ON m.id=link.id
       LEFT JOIN lines l ON link.line=l.id
       LEFT JOIN rooms r ON r.id=l.room AND r.person=m.person
     WHERE m.person=? ORDER BY m.rowid`,
       s.profile.person,
     )
-    .map(({ line, room, title, mode, time, role, batch, importedAt, changed, ...m }) => ({
-      ...(batch && { importBatch: { id: batch, at: importedAt!, changed: !!changed } }),
-      ...m,
-      ...(room && line ? { source: { line, room, title, mode, time, role } } : {}),
-      enabled: !!m.enabled,
-      category: m.category ?? guessCategory(m.text),
-      pinned: !!m.pinned,
-      updated: m.updated ?? 0,
-      origin: m.origin ?? '手动',
-    }))
+    .map(
+      ({
+        line,
+        room,
+        title,
+        mode,
+        time,
+        role,
+        batch,
+        importedAt,
+        changed,
+        fileNumber,
+        physicalLine,
+        ...m
+      }) => ({
+        ...(batch && {
+          importBatch: {
+            id: batch,
+            at: importedAt!,
+            changed: !!changed,
+            ...(fileNumber !== null &&
+              physicalLine !== null && { position: { fileNumber, line: physicalLine } }),
+          },
+        }),
+        ...m,
+        ...(room && line ? { source: { line, room, title, mode, time, role } } : {}),
+        enabled: !!m.enabled,
+        category: m.category ?? guessCategory(m.text),
+        pinned: !!m.pinned,
+        updated: m.updated ?? 0,
+        origin: m.origin ?? '手动',
+      }),
+    )
 }
 
 type Counts = { conversations: number; days: number; firstAt: number }

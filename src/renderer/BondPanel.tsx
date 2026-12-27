@@ -1,4 +1,4 @@
-import { NoteImport } from './NoteImport'
+import { NoteBatchLink, NoteImport } from './NoteImport'
 import { Trial } from './Trial'
 import { FollowSetting } from './TurnInfo'
 import { useMemo, useState } from 'react'
@@ -12,7 +12,7 @@ import {
   Trash,
 } from '@phosphor-icons/react'
 import { context, type Memory } from '../shared/api'
-import { noteOrigin } from '../shared/notes'
+import { noteOrigin, notePositionLabel } from '../shared/notes'
 import {
   categories,
   recallPlan,
@@ -399,6 +399,15 @@ export function BondPanel({
                         <Trash />
                       </button>
                     </div>
+                    {noteOrigin(m.origin) && (
+                      <div className="row spread">
+                        <small className="memory-position">
+                          {notePositionLabel(m.importBatch?.position)}
+                          {m.importBatch?.changed && ' · 已改动'}
+                        </small>
+                        {m.importBatch && <NoteBatchLink batch={m.importBatch} current={m.id} />}
+                      </div>
+                    )}
                     <div className="raw">{m.text}</div>
                     <div className="row spread">
                       <small className={canRecall.has(m.id) ? 'bond-on' : ''}>

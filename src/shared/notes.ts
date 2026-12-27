@@ -6,15 +6,29 @@ export const examples: Record<NoteSource, string> = {
   'Claude Code': '可一起选择 MEMORY.md 和主题笔记。索引中的链接不会自动打开。',
   OpenClaw: '选择 MEMORY.md 或日期日记，如 2026-06-18.md。',
 }
-export type Note = { original: string; text: string; day: string; source?: NoteSource }
+// Both numbers are one-based and meaningful only within one local import batch.
+export type NotePosition = { fileNumber: number; line: number }
+export type Note = {
+  original: string
+  text: string
+  day: string
+  source?: NoteSource
+  position?: NotePosition
+}
 // Direct matches only. A revised line may match one row by original and another by edit.
 export type NoteCheck = { blocked?: string; conflict?: string; duplicates?: number[] }
 export type NoteCommand = { person: string } & (
   | { op: 'checkNotes' | 'importNotes'; source: NoteSource; notes: Note[] }
   | { op: 'undoNotes'; batch: string }
 )
-export type Batch = { id: string; at: number; changed: boolean }
+export type Batch = { id: string; at: number; changed: boolean; position?: NotePosition }
 export const maxNotes = 120
+export const maxNoteFiles = 20
+export const maxNoteBytes = 512 * 1024
+
+export function notePositionLabel(position?: NotePosition) {
+  return position ? `本批文件 ${position.fileNumber} · 第 ${position.line} 行` : '未记录原位置'
+}
 
 export function validDay(day: string) {
   if (!/^\d{4}-\d\d-\d\d$/.test(day)) return false
@@ -84,7 +98,7 @@ function ruleHeading(heading: string) {
 
 // No Markdown rendering, path resolution, includes, or lookup outside this selection.
 export function parseNotes(source: NoteSource, files: { name: string; body: string }[]) {
-  if (!sources.includes(source) || !files.length || files.length > 20)
+  if (!sources.includes(source) || !files.length || files.length > maxNoteFiles)
     throw Error('一次请选择 1 至 20 份笔记。')
   const notes: (Note & { file: string; fileIndex: number; line: number })[] = []
   let skipped = 0

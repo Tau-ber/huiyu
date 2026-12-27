@@ -82,6 +82,74 @@ const accept = async (n) => {
   )
 }
 
+async function verifySavedPositions() {
+  const before = await snapshot()
+  await start()
+  const pair = [
+    ['MEMORY.md', '# 2026-06-18\n## 工作规则\n- 表头统一居中\n## 生活记录\n- 周六去看海'],
+    ['MEMORY.md', '# 2026-06-18\n[目录](./topic.md)\n\n## 工作规则\n- 先列摘要\n## 生活记录\n- 周日去爬山'],
+  ]
+  await upload(...pair)
+  await click('选择无冲突项')
+  await visible(named('确认导入 2 条'))
+  assert.deepEqual(await panel().locator('.note-location').allTextContents(), [
+    '第 1 条 · Codex · 文件 1 · 第 5 行',
+    '第 2 条 · Codex · 文件 2 · 第 7 行',
+  ])
+  await accept(2)
+  await click('完成')
+  const saved = (await snapshot()).memories
+  assert.deepEqual(
+    saved.map((m) => m.importBatch.position),
+    [
+      { fileNumber: 1, line: 5 },
+      { fileNumber: 2, line: 7 },
+    ],
+  )
+  assert.ok(
+    saved.every(
+      (m) =>
+        !m.enabled && m.origin === 'Codex · 2026-06-18' && m.importBatch.id === saved[0].importBatch.id,
+    ),
+  )
+  await close()
+  await app.close()
+  await launch()
+  await open()
+  assert.equal((await snapshot()).person, before.person)
+  assert.deepEqual((await snapshot()).memories, saved)
+  const positions = ['本批文件 1 · 第 5 行', '本批文件 2 · 第 7 行']
+  for (const [i, text] of ['周六去看海', '周日去爬山'].entries()) {
+    assert.equal(await mem(text).locator('.memory-position').innerText(), positions[i])
+    await mem(text).getByText('查看本批').click()
+    const batch = q('dialog[aria-label="本批来源"]')
+    await visible(batch)
+    assert.equal(await batch.locator('li[aria-current=true] div').innerText(), text)
+    assert.deepEqual(await batch.locator('li div').allTextContents(), ['周六去看海', '周日去爬山'])
+    await page.keyboard.press('Escape')
+    await batch.waitFor({ state: 'hidden' })
+  }
+  await start()
+  await click('导入记录 · 1')
+  await click('查看来源')
+  const info = panel().locator('.note-origins')
+  assert.deepEqual(
+    await info.locator('small').allTextContents(),
+    positions.map((p) => 'Codex · 2026-06-18 · ' + p),
+  )
+  assert.doesNotMatch(await info.innerText(), /MEMORY\.md|表头统一居中|先列摘要|topic\.md/)
+  await shot('positions', 720, 550)
+  await click('收起来源')
+  await click('撤销这批')
+  await click('确认撤销 2 条')
+  await visible(panel().getByText(/已撤销 2 条/))
+  await click('完成')
+  assert.deepEqual((await snapshot()).memories, before.memories)
+  console.log(
+    '通过 · 同来源同日同名，两份合选跳过规则和索引，重启后从卡片定位当前项、查同批及撤销，原行号 5 和 7 不变',
+  )
+}
+
 // Use a clean second role. Read the dates from the actual preview and the
 // restarted list, not just the parser's result or the local update timestamp.
 async function verifyDates() {
@@ -215,6 +283,7 @@ async function verifyChoice() {
       assert.equal(all.length, saved.length + 1)
       const m = all.at(-1)
       assert.equal(m.origin, source + ' · 2026-06-20')
+      assert.deepEqual(m.importBatch.position, { fileNumber: target, line: 3 })
       assert.equal(m.text, text + '。')
       assert.ok(!m.enabled && !m.pinned)
       if (reversed) {
@@ -311,6 +380,14 @@ async function verifyChoice() {
   await launch()
   await open()
   assert.deepEqual((await snapshot()).memories, added)
+  assert.deepEqual(
+    added.slice(3).map((m) => m.importBatch.position),
+    [
+      { fileNumber: 1, line: 4 },
+      { fileNumber: 2, line: 2 },
+      { fileNumber: 2, line: 4 },
+    ],
+  )
   await visible(mem('试茶。').getByText(/Claude Code/))
   await mem('试茶。').getByTitle('编辑记忆').click()
   await q('.bond-editor textarea').fill('周六试茶')
@@ -328,6 +405,15 @@ async function verifyChoice() {
   assert.equal(kept.length, 4)
   assert.equal(kept.at(-1).text, '周六试茶')
   assert.equal(kept.at(-1).origin, 'Claude Code · 2026-06-20')
+  assert.deepEqual(kept.at(-1).importBatch.position, { fileNumber: 2, line: 2 })
+  await panel().locator('.note-row').filter({ hasText: '周六试茶' }).getByText('查看来源').click()
+  assert.equal(await panel().locator('.note-origins li').count(), 1)
+  await visible(
+    panel()
+      .locator('.note-origins')
+      .getByText(/文件 2 · 第 2 行 · 已改动/),
+  )
+  console.log('通过 · 同名追加与跨来源重复改选保留胜出项的原行，部分撤销后仍可追溯已改动项')
   console.log('通过 · 重启后来源与日期不变，混合批次撤销 2 条，保护后改条目及其他 3 批')
 }
 
@@ -942,6 +1028,34 @@ async function verifyRuleSections(otherMemories) {
   await open()
   assert.deepEqual((await snapshot()).memories, saved)
   assert.equal((await snapshot()).person, before.person)
+  assert.deepEqual(
+    added.map((m) => m.importBatch.position),
+    [
+      { fileNumber: 1, line: 3 },
+      { fileNumber: 2, line: 3 },
+      { fileNumber: 3, line: 9 },
+    ],
+  )
+  await mem(edit).getByText('查看本批').click()
+  const entries = q('dialog[aria-label="本批来源"] .note-origins')
+  await visible(entries)
+  assert.deepEqual(await entries.locator('li div').allTextContents(), expected)
+  assert.deepEqual(
+    await entries.locator('li small').allTextContents(),
+    sources.map(
+      (source, i) =>
+        (i === 0 ? '当前条目 · ' : '') +
+        source +
+        ' · 2026-06-18 · 本批文件 ' +
+        (i + 1) +
+        ' · 第 ' +
+        [3, 3, 9][i] +
+        ' 行',
+    ),
+  )
+  await page.keyboard.press('Escape')
+  await entries.waitFor({ state: 'hidden' })
+  console.log('通过 · 跨段改稿后重启，从所选记忆只看到同批三条，保留各工具和文件 1、2、3 原第 3、3、9 行')
   await close()
   await q('.person').first().click()
   await visible(q('.who').getByText(/白龙星遥/))
@@ -1114,6 +1228,7 @@ try {
   await q('.person').nth(1).click()
   await visible(q('.who').getByText(/澄海/))
   await open()
+  await verifySavedPositions()
   await verifyDates()
   await close()
   await q('.person').nth(2).click()
