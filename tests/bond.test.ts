@@ -168,7 +168,9 @@ test('敏感、否定、代码与问句不提取，可关闭建议或暂停会�
   assert.deepEqual(state().bond.settings, defaultSettings)
   assert.deepEqual(state().bond.candidates, [])
   assert.equal(state().bond.conversations, 0)
-  assert.ok((await h.engine.run({ op: 'bond', action: 'dismiss', person, id: bond.candidates[0].id })).error)
+  assert.ok(
+    (await h.engine.run({ op: 'bond', action: 'dismiss', person, id: bond.candidates[0].id })).error,
+  )
   assert.ok((await h.engine.run({ op: 'memory', person, text: '记错角色', enabled: true })).error)
   await run({ op: 'deleteCard', id: person })
   for (const table of ['bond_candidates', 'bond_settings', 'memory_meta', 'bond_ignored'])
@@ -309,8 +311,8 @@ test('预览按当前角色查重，跳过已有候选与已忽略项，换角�
     { blocked: '已有候选或曾被忽略' },
     { blocked: '已有候选或曾被忽略' },
     { conflict: '我喜欢乌龙茶' },
-    {},
-    { blocked: '本批重复' },
+    { duplicates: [5] },
+    { duplicates: [4] },
   ])
   assert.deepEqual(result.state.memories, before.memories)
   assert.deepEqual(result.state.bond, before.bond)
@@ -320,6 +322,62 @@ test('预览按当前角色查重，跳过已有候选与已忽略项，换角�
   assert.equal(state().memories.length, 0)
   await run({ op: 'person', id: person })
   assert.deepEqual(state().memories, before.memories)
+})
+
+test('同批原稿与改稿只互斥直接重复项，提交复查，保留选中行的独立来源和日期', async (t) => {
+  const h = fixture(t)
+  const person = h.state().person
+  const source = 'Codex' as const
+  const a = note('甲')
+  const b = { ...note('乙', '甲'), source: 'Claude Code' as const, day: '2026-06-20' }
+  const c = { ...note('乙。'), source: 'OpenClaw' as const, day: '' }
+  const check = async (notes: (typeof a)[]) =>
+    (await h.run({ op: 'checkNotes', person, source, notes })).noteChecks
+  const submit = (notes: (typeof a)[]) => h.engine.run({ op: 'importNotes', person, source, notes })
+  for (const rows of [
+    [a, b, c],
+    [c, b, a],
+  ]) {
+    assert.deepEqual(await check(rows), [{ duplicates: [1] }, { duplicates: [0, 2] }, { duplicates: [1] }])
+    assert.ok((await submit([note('独立'), ...rows])).error)
+  }
+  assert.ok((await submit([{ ...a, source: '无效' } as typeof a])).error)
+  assert.deepEqual(h.state().memories, [])
+  for (const table of ['memory_meta', 'note_imports'])
+    assert.deepEqual(h.store.all('SELECT * FROM ' + table), [])
+  assert.equal((await submit([a, c])).error, undefined)
+  assert.deepEqual(
+    h.state().memories.map((m) => m.origin),
+    ['Codex · 2026-06-18', 'OpenClaw'],
+  )
+  await h.run({ op: 'undoNotes', person, batch: h.state().memories[0].importBatch!.id })
+  assert.equal((await submit([b])).error, undefined)
+  h.restart()
+  const [saved] = h.state().memories
+  assert.equal(saved.origin, 'Claude Code · 2026-06-20')
+  assert.equal(saved.text, '乙')
+  assert.ok(!saved.enabled && !saved.pinned)
+  assert.deepEqual(await check([a, c]), [{ blocked: '已经保存' }, { blocked: '已经保存' }])
+})
+
+test('不可保存的行不占用改稿，重复称呼不互报冲突，保留真正的冲突提示', async (t) => {
+  const h = fixture(t)
+  const person = h.state().person
+  await h.run({ op: 'memory', text: '已有', enabled: false })
+  const inspect = async (notes: ReturnType<typeof note>[]) =>
+    (await h.run({ op: 'checkNotes', person, source: 'OpenClaw', notes })).noteChecks
+  const a = note('练琴'),
+    b = note('练琴', '已有')
+  assert.deepEqual(await inspect([a, b]), [{}, { blocked: '已经保存' }])
+  assert.deepEqual(await inspect([b, a]), [{ blocked: '已经保存' }, {}])
+  assert.deepEqual(await inspect([note('我叫青禾'), note('叫我 青禾')]), [
+    { duplicates: [1] },
+    { duplicates: [0] },
+  ])
+  assert.deepEqual(await inspect([note('我喜欢海风'), note('我讨厌海风')]), [
+    { conflict: '我讨厌海风' },
+    { conflict: '我喜欢海风' },
+  ])
 })
 
 test('导入在事务内复查，失效或第二行写入失败时不留下半批记忆', async (t) => {

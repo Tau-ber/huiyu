@@ -38,6 +38,22 @@ test('只解析选中的正文，不加载索引链接、注释、代码或规�
   }
 })
 
+test('同名文件保留选择序号和物理行号，仅供预览区分来源', () => {
+  const name = 'MEMORY.md'
+  const { notes } = parseNotes('Codex', [
+    { name, body: '---\r\ndate: 2026-06-01\r\n---\r\n\r\n- 看海\r\n# 其他\r\n- 看海' },
+    { name, body: '# 2026-06-20\n看海' },
+  ])
+  assert.deepEqual(
+    notes.map((n) => [n.fileIndex, n.line, n.day]),
+    [
+      [0, 5, '2026-06-01'],
+      [0, 7, '2026-06-01'],
+      [1, 2, '2026-06-20'],
+    ],
+  )
+})
+
 for (const source of sources) {
   test(source + ' 的日期只在本节和子节生效，同级或上级换节后恢复文件默认值', () => {
     const section = [

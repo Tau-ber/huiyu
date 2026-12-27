@@ -6,8 +6,9 @@ export const examples: Record<NoteSource, string> = {
   'Claude Code': '可一起选择 MEMORY.md 和主题笔记。索引中的链接不会自动打开。',
   OpenClaw: '选择 MEMORY.md 或日期日记，如 2026-06-18.md。',
 }
-export type Note = { original: string; text: string; day: string }
-export type NoteCheck = { blocked?: string; conflict?: string }
+export type Note = { original: string; text: string; day: string; source?: NoteSource }
+// Direct matches only. A revised line may match one row by original and another by edit.
+export type NoteCheck = { blocked?: string; conflict?: string; duplicates?: number[] }
 export type NoteCommand = { person: string } & (
   | { op: 'checkNotes' | 'importNotes'; source: NoteSource; notes: Note[] }
   | { op: 'undoNotes'; batch: string }
@@ -64,9 +65,9 @@ export function acceptsNote(source: NoteSource, name: string) {
 export function parseNotes(source: NoteSource, files: { name: string; body: string }[]) {
   if (!sources.includes(source) || !files.length || files.length > 20)
     throw Error('一次请选择 1 至 20 份笔记。')
-  const notes: (Note & { file: string })[] = []
+  const notes: (Note & { file: string; fileIndex: number; line: number })[] = []
   let skipped = 0
-  for (const { name, body } of files) {
+  for (const [fileIndex, { name, body }] of files.entries()) {
     if (!acceptsNote(source, name)) throw Error('请选择对应来源的记忆笔记，不支持规则文件。')
     if (body.includes('\0')) throw Error('请选择 UTF-8 文本笔记。')
     const lines = body.replace(/^\uFEFF/, '').split(/\r\n?|\n/)
@@ -88,7 +89,8 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
     const dates = [{ level: 0, day: fileDay }]
     let fence = '',
       comment = false
-    for (const raw of lines.slice(start)) {
+    for (let index = start; index < lines.length; index++) {
+      const raw = lines[index]
       const line = raw.trim()
       if (!line) continue
       if (fence) {
@@ -124,7 +126,7 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
         continue
       }
       if (notes.length >= maxNotes) throw Error('超过 120 条，请分批选择较小的笔记。')
-      notes.push({ file: name, day: dates.at(-1)!.day, original: text, text })
+      notes.push({ file: name, fileIndex, line: index + 1, day: dates.at(-1)!.day, original: text, text })
     }
   }
   return { notes, skipped }

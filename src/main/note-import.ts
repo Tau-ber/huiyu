@@ -44,9 +44,9 @@ export function importNotes(s: Store, c: NoteCommand) {
     const local = s.db.prepare(`SELECT 1 FROM bond_ignored WHERE person=? AND hash=?
       UNION ALL SELECT 1 FROM bond_candidates WHERE person=? AND hash=? LIMIT 1`)
     const preview: NoteCheck[] = []
-    const batch = new Set<string>()
     const candidates = saved.filter((m) => m.enabled && ['称呼', '喜好'].includes(m.category ?? ''))
-    for (const item of notes) {
+    const available: { index: number; keys: string[]; text: string; category: string }[] = []
+    for (const [index, item] of notes.entries()) {
       check(
         item &&
           typeof item.text === 'string' &&
@@ -54,6 +54,7 @@ export function importNotes(s: Store, c: NoteCommand) {
           typeof item.day === 'string',
       )
       check(!item.day || validDay(item.day), '日期无效。')
+      check(item.source === undefined || sources.includes(item.source), '来源无效。')
       const text = item.text.trim(),
         category = guessCategory(text)
       let blocked = noteProblem(item.original) || noteProblem(item.text)
@@ -64,7 +65,6 @@ export function importNotes(s: Store, c: NoteCommand) {
       const keys = [memoryHash(text), memoryHash(item.original)]
       for (const key of keys) {
         if (seen.has(key)) blocked = '已经保存'
-        else if (batch.has(key)) blocked = '本批重复'
         else if (local.get(person, key, person, key)) blocked = '已有候选或曾被忽略'
         if (blocked) break
       }
@@ -72,11 +72,22 @@ export function importNotes(s: Store, c: NoteCommand) {
         preview.push({ blocked })
         continue
       }
-      for (const key of keys) batch.add(key)
       const conflict = conflicts({ text, category }, candidates)[0]?.text
-      if (category === '称呼' || category === '喜好')
-        candidates.push({ id: '', enabled: true, text, category })
       preview.push(conflict ? { conflict } : {})
+      // Compare only eligible rows. No row owns a key until the user chooses it.
+      for (const other of available) {
+        if (keys.some((key) => other.keys.includes(key))) {
+          ;(preview[index].duplicates ??= []).push(other.index)
+          ;(preview[other.index].duplicates ??= []).push(index)
+        } else if (
+          (category === '称呼' || category === '喜好') &&
+          conflicts({ text, category }, [{ ...other, id: '', enabled: true }]).length
+        ) {
+          preview[index].conflict ??= other.text
+          preview[other.index].conflict ??= text
+        }
+      }
+      available.push({ index, keys, text, category })
     }
     return { preview, total: saved.length }
   }
@@ -85,7 +96,7 @@ export function importNotes(s: Store, c: NoteCommand) {
   return s.transaction(
     () => {
       const { preview, total } = review()
-      check(!preview.some((x) => x.blocked), '笔记有重复或内容已变化，请重新核对。')
+      check(!preview.some((x) => x.blocked || x.duplicates), '笔记有重复或内容已变化，请重新核对。')
       check(total + notes.length <= 20000, '导入后将超出角色记忆容量。')
       const batch = randomUUID(),
         at = Date.now()
@@ -98,7 +109,7 @@ export function importNotes(s: Store, c: NoteCommand) {
         const id = randomUUID(),
           text = n.text.trim()
         add.run(id, person, text)
-        meta.run(id, guessCategory(text), at, source + (n.day ? ' · ' + n.day : ''))
+        meta.run(id, guessCategory(text), at, (n.source ?? source) + (n.day ? ' · ' + n.day : ''))
         track.run(id, batch, at, memoryHash(n.original))
       }
       return { message: '已导入 ' + notes.length + ' 条，默认停用。' }

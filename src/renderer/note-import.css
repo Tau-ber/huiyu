@@ -51,11 +51,47 @@ dialog[aria-label='导入记忆笔记'] .note-scroll {
 }
 .note-row {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
   padding: 12px;
   border: 1px solid var(--line);
   border-radius: 12px;
   margin: 6px 2px 9px 0;
+}
+.note-row.note-file {
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+}
+.note-file-info {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.note-location {
+  margin-left: 26px;
+  font-size: 12px;
+}
+.note-copy {
+  padding: 4px 2px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.note-match {
+  border-top: 1px solid var(--line);
+  padding-top: 5px;
+  min-height: 32px;
+}
+.note-match button {
+  padding: 4px 8px;
+  font-size: 13px;
+  background: var(--mist);
+}
+.note-match small {
+  color: var(--green);
+}
+.note-tools-line {
+  flex-wrap: wrap;
 }
 .note-success,
 .note-row[data-picked='true'] {
@@ -81,6 +117,15 @@ dialog[aria-label='导入记忆笔记'] .note-scroll {
   padding: 10px 12px;
 }
 @media (max-height: 620px) {
+  .note-scroll[data-comparing='true'] .note-row {
+    padding: 7px 10px;
+    margin-block: 4px;
+    gap: 3px;
+  }
+  .note-scroll[data-comparing='true'] .note-match {
+    min-height: 22px;
+    padding-top: 3px;
+  }
   dialog[aria-label='导入记忆笔记'] {
     padding: 13px 18px;
     gap: 8px;

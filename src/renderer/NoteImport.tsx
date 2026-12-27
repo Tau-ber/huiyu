@@ -1,15 +1,17 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { FileArrowUp, ArrowCounterClockwise, Files } from '@phosphor-icons/react'
 import {
   acceptsNote,
   examples,
+  maxNotes,
   parseNotes,
   sources,
   type NoteSource,
-  type NoteCheck,
+  type Note,
 } from '../shared/notes'
 import { Modal, useApp } from './ui'
+import { NotePreview } from './NotePreview'
 import './note-import.css'
 
 export function NoteImport() {
@@ -25,7 +27,7 @@ export function NoteImport() {
   )
 }
 
-type Selection = ReturnType<typeof parseNotes>
+type Selection = ReturnType<typeof parseNotes> & { count: number; bytes: number }
 function NoteDialog({ close }: { close: () => void }) {
   const { s, run } = useApp()
   const person = s.person
@@ -33,8 +35,6 @@ function NoteDialog({ close }: { close: () => void }) {
   const file = useRef<HTMLInputElement>(null)
   const [source, change] = useState<NoteSource>('Codex')
   const [data, preview] = useState<Selection>()
-  const [checks, check] = useState<NoteCheck[]>()
-  const [picked, pick] = useState(new Set<number>())
   const [problem, warn] = useState('')
   const [message, report] = useState('')
   const [busy, work] = useState(false)
@@ -44,18 +44,19 @@ function NoteDialog({ close }: { close: () => void }) {
   const batches = useMemo(() => {
     const rows = new Map<
       string,
-      { at: number; name: string; available: number; changed: number; sample: string }
+      { at: number; names: Set<string>; available: number; changed: number; sample: string }
     >()
     for (const m of s.memories) {
       const b = m.importBatch
       if (!b) continue
       const group = rows.get(b.id) ?? {
         at: b.at,
-        name: m.origin!.split(' · ')[0],
+        names: new Set<string>(),
         available: 0,
         changed: 0,
         sample: m.text,
       }
+      group.names.add(m.origin!.split(' · ')[0])
       if (b.changed) group.changed++
       else {
         group.available++
@@ -67,19 +68,19 @@ function NoteDialog({ close }: { close: () => void }) {
   }, [s.memories])
   function reset() {
     preview(undefined)
-    check(undefined)
-    pick(new Set())
     warn('')
     report('')
     ask('')
   }
   async function load(files: File[]) {
     if (!files.length || busy) return
-    reset()
+    warn('')
     work(true)
     try {
-      if (files.length > 20 || files.reduce((total, f) => total + f.size, 0) > 512 * 1024)
-        throw Error('一次最多 20 份笔记，合计 512 KB。')
+      const offset = data?.count ?? 0
+      const count = offset + files.length
+      const bytes = files.reduce((total, f) => total + f.size, data?.bytes ?? 0)
+      if (count > 20 || bytes > 512 * 1024) throw Error('一次最多 20 份笔记，合计 512 KB。')
       if (!files.every((f) => acceptsNote(source, f.name)))
         throw Error('请检查来源和文件名。不支持规则文件或会话日志。')
       const input = []
@@ -95,49 +96,19 @@ function NoteDialog({ close }: { close: () => void }) {
       }
       const parsed = parseNotes(source, input)
       if (!parsed.notes.length) throw Error('没有可预览的正文。请直接选择主题笔记，链接不会自动打开。')
-      preview(parsed)
+      const notes = [
+        ...(data?.notes ?? []),
+        ...parsed.notes.map((row) => ({ ...row, fileIndex: row.fileIndex + offset })),
+      ]
+      if (notes.length > maxNotes) throw Error('超过 120 条，请分批选择较小的笔记。')
+      preview({ count, bytes, notes, skipped: (data?.skipped ?? 0) + parsed.skipped })
     } catch (e) {
       warn(e instanceof Error ? e.message : '读取失败，请重试。')
     } finally {
       work(false)
     }
   }
-  // Never attach filenames or the unselected file body to a saved memory.
-  const notes = useMemo(
-    () => data?.notes.map(({ original, text, day }) => ({ original, text, day })),
-    [data],
-  )
-  useEffect(() => {
-    if (!notes) return
-    let live = true
-    const id = setTimeout(async () => {
-      try {
-        const result = await window.companion.run({ op: 'checkNotes', person, source, notes })
-        if (!live) return
-        if (!result.noteChecks) {
-          warn(result.error || '核对失败，请重新选择。')
-          return
-        }
-        const current = result.noteChecks
-        check(current)
-        pick((old) => new Set([...old].filter((i) => !current[i].blocked)))
-      } catch {
-        if (live) warn('核对失败，请重新选择。')
-      }
-    }, 120)
-    return () => {
-      live = false
-      clearTimeout(id)
-    }
-  }, [notes, source, person])
-  function edit(index: number, text: string) {
-    if (!data) return
-    check(undefined)
-    warn('')
-    preview({ ...data, notes: data.notes.map((row, i) => (i === index ? { ...row, text } : row)) })
-  }
-  const selected = notes?.filter((_, i) => picked.has(i) && checks && !checks[i].blocked) ?? []
-  async function submit(batch?: string) {
+  async function submit(batch?: string, selected: Note[] = []) {
     if (lock.current || busy || (!batch && !selected.length)) return
     lock.current = true
     work(true)
@@ -165,6 +136,19 @@ function NoteDialog({ close }: { close: () => void }) {
       }}
       stepBackOnEscape
     >
+      <input
+        ref={file}
+        type="file"
+        hidden
+        aria-label="记忆笔记文件"
+        multiple
+        accept=".md,.txt"
+        onChange={(e) => {
+          const files = Array.from(e.target.files ?? [])
+          e.target.value = ''
+          void load(files)
+        }}
+      />
       <div className="row spread note-role">
         <strong className="clip" title={role.name}>
           当前角色 · {role.name}
@@ -201,7 +185,7 @@ function NoteDialog({ close }: { close: () => void }) {
           {batches.map(([id, b]) => (
             <div className="note-row" key={id}>
               <div className="row spread">
-                <strong>{b.name}</strong>
+                <strong>{[...b.names].join('、')}</strong>
                 <small>{new Date(b.at).toLocaleString('zh-CN', { hour12: false })}</small>
               </div>
               <p className="clip">{b.sample}</p>
@@ -239,77 +223,17 @@ function NoteDialog({ close }: { close: () => void }) {
           ))}
         </div>
       ) : data ? (
-        <>
-          <div className="row spread">
-            <strong>
-              {source} · {data.notes.length} 条待核对
-            </strong>
-            <button
-              disabled={!checks || busy || (!picked.size && checks.every((c) => c.blocked || c.conflict))}
-              onClick={() =>
-                pick(
-                  picked.size
-                    ? new Set()
-                    : new Set(checks?.flatMap((c, i) => (c.blocked || c.conflict ? [] : [i]))),
-                )
-              }
-            >
-              {picked.size ? '清空选择' : '选择无冲突项'}
-            </button>
-          </div>
-          <div className="note-scroll" aria-label="笔记预览" aria-busy={!checks}>
-            {data.notes.map((item, i) => {
-              const issue = checks?.[i]
-              return (
-                <div key={i} className="note-row" data-picked={picked.has(i)}>
-                  <label className="row">
-                    <input
-                      type="checkbox"
-                      aria-label={'选择第 ' + (i + 1) + ' 条'}
-                      checked={picked.has(i)}
-                      disabled={busy || !issue || !!issue.blocked}
-                      onChange={(e) => {
-                        const next = new Set(picked)
-                        if (e.target.checked) next.add(i)
-                        else next.delete(i)
-                        pick(next)
-                      }}
-                    />
-                    <span className="clip grow" title={item.file}>
-                      {item.file}
-                    </span>
-                    <small>
-                      {item.text !== item.original ? '已编辑 · ' : ''}
-                      {item.day || '日期未知'}
-                    </small>
-                  </label>
-                  <textarea
-                    aria-label={'第 ' + (i + 1) + ' 条内容'}
-                    disabled={busy}
-                    rows={2}
-                    maxLength={2000}
-                    value={item.text}
-                    onChange={(e) => edit(i, e.target.value)}
-                  />
-                  {issue?.blocked && <small>{issue.blocked} · 将跳过</small>}
-                  {issue?.conflict && <small className="note-conflict">可能冲突 · {issue.conflict}</small>}
-                </div>
-              )
-            })}
-          </div>
-          <small>
-            只保存勾选项，默认停用，不覆盖原记忆。
-            {data.skipped ? '已略过 ' + data.skipped + ' 行链接、标记或不支持的内容。' : ''}
-          </small>
-          <div className="row end">
-            <button disabled={busy} onClick={reset}>
-              重新选择
-            </button>
-            <button className="primary" disabled={busy || !selected.length} onClick={() => submit()}>
-              确认导入 {selected.length} 条
-            </button>
-          </div>
-        </>
+        <NotePreview
+          data={data}
+          update={(notes) => preview({ ...data, notes })}
+          append={() => file.current?.click()}
+          person={person}
+          source={source}
+          busy={busy}
+          warn={warn}
+          reset={reset}
+          submit={(notes) => submit(undefined, notes)}
+        />
       ) : (
         <>
           <div className="note-sources" role="group" aria-label="笔记来源">
@@ -327,19 +251,6 @@ function NoteDialog({ close }: { close: () => void }) {
               </button>
             ))}
           </div>
-          <input
-            ref={file}
-            type="file"
-            hidden
-            aria-label="记忆笔记文件"
-            multiple
-            accept=".md,.txt"
-            onChange={(e) => {
-              const files = Array.from(e.target.files ?? [])
-              e.target.value = ''
-              void load(files)
-            }}
-          />
           <div className="note-picker">
             <Files size={32} />
             <p>{examples[source]}</p>
@@ -349,7 +260,7 @@ function NoteDialog({ close }: { close: () => void }) {
             <small>UTF-8 · 最多 20 份，合计 512 KB · 120 条</small>
           </div>
           <small>
-            每行正文作为一条候选，仅在本机预览。请逐条核对并移除敏感信息。导入后需手动启用才会用于对话。要更换角色，请先关闭窗口，在左侧选择角色。
+            每行正文作为一条候选，仅在本机预览。多份笔记可在预览中按文件指定来源。请移除敏感信息，导入后需手动启用才会用于对话。要更换角色，请先关闭窗口，在左侧选择角色。
           </small>
         </>
       )}

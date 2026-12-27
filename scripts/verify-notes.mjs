@@ -164,6 +164,173 @@ async function verifyDates() {
   )
 }
 
+// Same basename and equivalent text. File order must not decide the winner.
+async function verifyChoice() {
+  const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+  const cancel = async () => {
+    await page.keyboard.press('Escape')
+    await panel().waitFor({ state: 'hidden' })
+  }
+  const saved = []
+  assert.equal((await snapshot()).memories.length, 0)
+  for (const source of ['Codex', 'Claude Code', 'OpenClaw']) {
+    const text = '我喜欢海风（' + source + '）'
+    const older = ['MEMORY.md', '## 2026-06-18\n- ' + text]
+    const newer = ['MEMORY.md', '## 周末\n### 2026-06-20\n- ' + text + '。']
+    for (const reversed of [true, false]) {
+      await start()
+      await click(source)
+      await upload(...(reversed ? [newer, older] : [older, newer]))
+      await ready()
+      assert.ok((await choose(1).isEnabled()) && (await choose(2).isEnabled()))
+      assert.ok(!(await choose(1).isChecked()) && !(await choose(2).isChecked()))
+      assert.ok(await named('选择无冲突项').isDisabled())
+      const target = reversed ? 1 : 2
+      const other = 3 - target
+      await choose(target).check()
+      await click('对照第 1 条的重复项')
+      const meta = panel().locator('.note-location')
+      assert.match(await meta.nth(target - 1).innerText(), /第 3 行/)
+      assert.match(await meta.nth(other - 1).innerText(), /第 2 行/)
+      assert.ok((await meta.nth(target - 1).innerText()).includes('文件 ' + target))
+      await choose(other).press('Space')
+      assert.ok((await choose(other).isChecked()) && !(await choose(target).isChecked()))
+      await choose(target).press('Space')
+      assert.ok((await choose(target).isChecked()) && !(await choose(other).isChecked()))
+      if (source === 'Codex' && !reversed) await shot('choice-after')
+      await click('完成对照')
+      await visible(named('确认导入 1 条'))
+      if (reversed) {
+        await cancel()
+        assert.deepEqual((await snapshot()).memories, saved)
+        await start()
+        await click(source)
+        await upload(newer, older)
+        await ready()
+        await choose(1).check()
+      }
+      await accept(1)
+      await click('完成')
+      const all = (await snapshot()).memories
+      assert.equal(all.length, saved.length + 1)
+      const m = all.at(-1)
+      assert.equal(m.origin, source + ' · 2026-06-20')
+      assert.equal(m.text, text + '。')
+      assert.ok(!m.enabled && !m.pinned)
+      if (reversed) {
+        await start()
+        await click('导入记录 · ' + all.length)
+        const group = panel().locator('.note-row').filter({ hasText: source })
+        await group.getByText('撤销这批').click()
+        await click('确认撤销 1 条')
+        await visible(panel().getByRole('status').filter({ hasText: '已撤销' }))
+        await click('完成')
+        assert.deepEqual((await snapshot()).memories, saved)
+      } else saved.push(m)
+    }
+  }
+  console.log('通过 · 三来源正反顺序自由选取、键盘改选、取消零写入，两种顺序都保存指定日期和正文')
+
+  const edit = (i, text) =>
+    panel()
+      .getByLabel('第 ' + i + ' 条内容')
+      .fill(text)
+  await start()
+  await upload(['MEMORY.md', '## 2026-06-18\n- 试茶\n- 我喜欢海风（Codex）\n- 读诗'])
+  await ready()
+  assert.ok(await choose(2).isDisabled())
+  await click('选择无冲突项')
+  assert.ok(await choose(1).isChecked())
+  await upload(['AGENTS.md', '无效文件'])
+  await visible(panel().getByRole('alert'))
+  assert.ok(await choose(1).isChecked())
+  // Intercept the picker before pressing the append button.
+  const chooser = page.waitForEvent('filechooser')
+  await click('追加文件')
+  await (
+    await chooser
+  ).setFiles({
+    name: 'MEMORY.md',
+    mimeType: 'text/markdown',
+    buffer: Buffer.from('## 2026-06-20\n- 试茶。\n- 画画\n- 画画！'),
+  })
+  await visible(panel().getByText(/追加后发现重复/))
+  assert.ok(!(await choose(1).isChecked()) && !(await choose(4).isChecked()))
+  assert.ok(await choose(3).isChecked())
+  assert.ok(await named('确认导入 1 条').isEnabled())
+  await choose(4).check()
+  await click('文件来源')
+  const mapping = panel().getByLabel('文件 2 的来源')
+  await mapping.selectOption('Claude Code')
+  await shot('choice-files')
+  await click('返回预览')
+  await ready()
+  assert.ok((await choose(3).isChecked()) && !(await choose(4).isChecked()))
+  await choose(4).check()
+  await click('对照第 4 条的重复项')
+  await shot('choice-mixed')
+  await shot('choice-small', 720, 550)
+  await click('完成对照')
+  await click('对照第 5 条的重复项')
+  assert.deepEqual(await panel().locator('.note-location').allTextContents(), [
+    '第 5 条 · Claude Code · 文件 2 · 第 3 行',
+    '第 6 条 · Claude Code · 文件 2 · 第 4 行',
+  ])
+  await choose(6).check()
+  await click('完成对照')
+  await edit(3, '改写中')
+  await edit(3, '试茶')
+  await ready()
+  await visible(panel().getByText(/改写后部分勾选/))
+  assert.ok(!(await choose(3).isChecked()) && !(await choose(4).isChecked()))
+  assert.ok(await choose(6).isChecked())
+  await edit(3, '我喜欢海风（Codex）')
+  await ready()
+  assert.ok(await choose(3).isDisabled())
+  await edit(3, '每周读诗')
+  await ready()
+  await choose(3).check()
+  await choose(4).check()
+  await accept(3)
+  await visible(panel().getByText('Codex、Claude Code', { exact: true }))
+  await click('完成')
+  const added = (await snapshot()).memories
+  assert.deepEqual(added.slice(0, 3), saved)
+  assert.deepEqual(
+    added.slice(3).map(({ text, origin }) => [text, origin]),
+    [
+      ['每周读诗', 'Codex · 2026-06-18'],
+      ['试茶。', 'Claude Code · 2026-06-20'],
+      ['画画！', 'Claude Code · 2026-06-20'],
+    ],
+  )
+  assert.ok(added.every((m) => !m.enabled && !m.pinned))
+  console.log('通过 · 同名文件、同文件不同行、按文件改来源、快速改写碰撞重新选择，实际保存 3 条且均停用')
+  await close()
+  await app.close()
+  await launch()
+  await open()
+  assert.deepEqual((await snapshot()).memories, added)
+  await visible(mem('试茶。').getByText(/Claude Code/))
+  await mem('试茶。').getByTitle('编辑记忆').click()
+  await q('.bond-editor textarea').fill('周六试茶')
+  await click('保存记忆')
+  await visible(mem('周六试茶'))
+  await start()
+  await click('导入记录 · 4')
+  await panel().locator('.note-row').filter({ hasText: 'Codex、Claude Code' }).getByText('撤销这批').click()
+  assert.deepEqual(await panel().locator('.note-removals li').allTextContents(), ['每周读诗', '画画！'])
+  await shot('choice-undo')
+  await click('确认撤销 2 条')
+  await visible(panel().getByRole('status').filter({ hasText: '已撤销' }))
+  const kept = (await snapshot()).memories
+  assert.deepEqual(kept.slice(0, 3), saved)
+  assert.equal(kept.length, 4)
+  assert.equal(kept.at(-1).text, '周六试茶')
+  assert.equal(kept.at(-1).origin, 'Claude Code · 2026-06-20')
+  console.log('通过 · 重启后来源与日期不变，混合批次撤销 2 条，保护后改条目及其他 3 批')
+}
+
 try {
   await launch()
   const original = await snapshot()
@@ -233,8 +400,15 @@ try {
   await click('继续导入')
   await click('OpenClaw')
   await upload(['MEMORY.md', '- 我喜欢海风'], ['2026-06-20.md', '# 周末\n- 我喜欢海风。\n- 每周去湖边散步'])
-  await visible(panel().getByText(/本批重复/))
+  await visible(
+    panel()
+      .getByText(/本批重复/)
+      .first(),
+  )
   await click('选择无冲突项')
+  assert.ok(!(await choose(1).isChecked()) && !(await choose(2).isChecked()))
+  assert.ok(await choose(3).isChecked())
+  await choose(1).check()
   await accept(2)
   await shot('history')
   await click('完成')
@@ -304,6 +478,11 @@ try {
   await visible(q('.who').getByText(/澄海/))
   await open()
   await verifyDates()
+  await close()
+  await q('.person').nth(2).click()
+  await visible(q('.who').getByText(/小满/))
+  await open()
+  await verifyChoice()
   assert.deepEqual(errors, [])
 } finally {
   await app?.close()
