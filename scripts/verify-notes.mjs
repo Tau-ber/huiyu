@@ -81,6 +81,89 @@ const accept = async (n) => {
       .filter({ hasText: '已导入 ' + n + ' 条' }),
   )
 }
+
+// Use a clean second role. Read the dates from the actual preview and the
+// restarted list, not just the parser's result or the local update timestamp.
+async function verifyDates() {
+  const expected = []
+  const cases = [
+    ['Codex', 'MEMORY.md', '', ''],
+    ['Claude Code', 'MEMORY.md', '---\ndate: 2026-06-10\n---\n', '2026-06-10'],
+    ['OpenClaw', '2026-06-09.md', '', '2026-06-09'],
+  ]
+  const labels = ['周四试茶', '画画', '我喜欢绘画', '临时清单', '周末散步', '读书']
+  const headings = [
+    '## 2026-06-18',
+    '### 当天其他事项',
+    '## 长期偏好',
+    '### 2026-06-23',
+    '### 2026-02-29',
+    '# 归档',
+  ]
+  const role = (await snapshot()).person
+  assert.equal((await snapshot()).memories.length, 0)
+  for (const [source, name, header, fallback] of cases) {
+    const days = ['2026-06-18', '2026-06-18', fallback, '2026-06-23', fallback, fallback]
+    const texts = labels.map((label) => label + '（' + source + '）')
+    const body = header + headings.flatMap((h, i) => [h, texts[i]]).join('\n')
+    await start()
+    await click(source)
+    await upload([name, body])
+    await visible(panel().getByText(/6 条待核对/))
+    const rows = panel().locator('.note-row')
+    assert.deepEqual(
+      await rows.locator('label small').allTextContents(),
+      days.map((d) => d || '日期未知'),
+    )
+    assert.deepEqual(
+      await rows.locator('textarea').evaluateAll((fields) => fields.map((f) => f.value)),
+      texts,
+    )
+    if (source === 'Codex') await shot('dates')
+    await click('选择无冲突项')
+    await accept(texts.length)
+    await click('完成')
+    for (const [i, text] of texts.entries()) {
+      expected.push({ text, origin: days[i] ? source + ' · ' + days[i] : source, enabled: false })
+    }
+    assert.deepEqual(
+      (await snapshot()).memories.map(({ text, origin, enabled }) => ({ text, origin, enabled })),
+      expected,
+    )
+  }
+  const before = (await snapshot()).memories
+  await close()
+  await app.close()
+  await launch()
+  await open()
+  const after = await snapshot()
+  assert.equal(after.person, role)
+  assert.deepEqual(after.memories, before)
+  for (const { text, origin } of expected) {
+    const [source, day] = origin.split(' · ')
+    const row = mem(text)
+    const label = await row.locator('small.grow').innerText()
+    assert.ok(label.includes(source))
+    assert.equal(label.split('\n').at(-1), day ? '笔记日期 ' + day : '笔记日期未知')
+    await visible(row.getByText(/^更新于 /))
+  }
+  if (process.env.SU7_SHOTS) {
+    await mem(expected[2].text).evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    await page.screenshot({ path: '.tmp/notes-dates-restart.png', scale: 'css' })
+  }
+  await start()
+  await click('OpenClaw')
+  await upload(['MEMORY.md', '## 2026-06-21\n' + expected[2].text])
+  await visible(panel().getByText(/已经保存/))
+  assert.ok(await choose(1).isDisabled())
+  await page.keyboard.press('Escape')
+  await panel().waitFor({ state: 'hidden' })
+  assert.deepEqual((await snapshot()).memories, before)
+  console.log(
+    '通过 · 三来源 18 条的预览、保存及重启日期一致，无日期、资料栏和文件名分别回退，换来源和日期不重复保存',
+  )
+}
+
 try {
   await launch()
   const original = await snapshot()
@@ -215,6 +298,13 @@ try {
   assert.deepEqual(retained[0], first[0])
   assert.deepEqual(errors, [])
   console.log('通过 · 重启后分批撤销，保留原有、已启用、后改及其他批次记忆，零外部请求')
+  await click('完成')
+  await close()
+  await q('.person').nth(1).click()
+  await visible(q('.who').getByText(/澄海/))
+  await open()
+  await verifyDates()
+  assert.deepEqual(errors, [])
 } finally {
   await app?.close()
   rmSync(dir, { recursive: true, force: true })

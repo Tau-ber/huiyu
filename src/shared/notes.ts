@@ -72,18 +72,20 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
     const lines = body.replace(/^\uFEFF/, '').split(/\r\n?|\n/)
     let start = 0
     const dated = name.match(/(?:^|\D)(\d{4}-\d\d-\d\d)(?!\d)/)?.[1]
-    let day = dated && validDay(dated) ? dated : ''
+    let fileDay = dated && validDay(dated) ? dated : ''
     if (lines[0].trim() === '---') {
       const end = lines.findIndex((s, i) => i > 0 && s.trim() === '---')
       if (end < 0) throw Error('笔记开头的资料栏没有结束。')
       for (const line of lines.slice(1, end)) {
         const match = line.match(/^(?:date|created|updated):\s*["']?(\d{4}-\d\d-\d\d)(?:\b|T)/i)
-        if (match && validDay(match[1])) day = match[1]
+        if (match && validDay(match[1])) fileDay = match[1]
         if (/^type:\s*["']?(?:rule|instruction|agent|skill|prompt|system)/i.test(line))
           throw Error('不支持规则文件。')
       }
       start = end + 1
     }
+    // Level zero is the file fallback. Only dated ancestors need a stack entry.
+    const dates = [{ level: 0, day: fileDay }]
     let fence = '',
       comment = false
     for (const raw of lines.slice(start)) {
@@ -92,6 +94,15 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
       if (fence) {
         if (line.startsWith(fence) && !line.slice(fence.length).replaceAll(fence[0], '').trim()) fence = ''
         continue
+      }
+      // Close the previous section even when the new heading has no valid date.
+      // A trailing HTML comment must not hide a heading or supply its date.
+      const heading = !comment && raw.match(/^ {0,3}(#{1,6})(?:[ \t]+|$)/)
+      if (heading) {
+        const level = heading[1].length
+        while (dates.at(-1)!.level >= level) dates.pop()
+        const day = raw.slice(heading[0].length).match(/^(\d{4}-\d\d-\d\d)\b/)?.[1]
+        if (day && validDay(day)) dates.push({ level, day })
       }
       if (comment || line.includes('<!--')) {
         comment = line.lastIndexOf('-->') < line.lastIndexOf('<!--') || !line.includes('-->')
@@ -102,11 +113,7 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
         fence = code[1]
         continue
       }
-      if (/^#/.test(line)) {
-        const heading = line.match(/^#+\s+(\d{4}-\d\d-\d\d)\b/)
-        if (heading && validDay(heading[1])) day = heading[1]
-        continue
-      }
+      if (line.startsWith('#')) continue
       const text = line.replace(/^(?:[-*+]|\d+[.)])\s+/, '').trim()
       if (
         /^(?:[>|#@]|[-*_]{3,}$|\[[^\]]*\](?::|\[)|[$%]\s|(?:user|tool)\s*:)/i.test(text) ||
@@ -117,7 +124,7 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
         continue
       }
       if (notes.length >= maxNotes) throw Error('超过 120 条，请分批选择较小的笔记。')
-      notes.push({ file: name, day, original: text, text })
+      notes.push({ file: name, day: dates.at(-1)!.day, original: text, text })
     }
   }
   return { notes, skipped }

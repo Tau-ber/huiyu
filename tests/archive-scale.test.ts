@@ -18,6 +18,7 @@ import { Vault } from '../src/main/vault'
 import { archiveBusy, handleArchive } from '../src/main/archive'
 import { maxBackup } from '../src/main/archive-crypto'
 import type { ArchiveCommand } from '../src/shared/archive'
+import { parseNotes } from '../src/shared/notes'
 
 function fixture(t: TestContext, encrypted = false) {
   mkdirSync('.tmp', { recursive: true })
@@ -227,22 +228,35 @@ test('文件与条目超限时拒绝，还原前不对资料库写入', async (t
 
 test('角色备份保留导入来源和启用状态，不复制撤销权限、原稿或批次', async (t) => {
   const { person, engine, run, base, path, preview } = fixture(t)
+  const { notes } = parseNotes('Claude Code', [
+    { name: 'topic.md', body: '## 2026-06-18\n原稿不导出\n## 长期偏好\n我喜欢绘画' },
+  ])
+  notes[0].text = '只保留改稿'
   const r = await engine.run({
     op: 'importNotes',
     source: 'Claude Code',
     person,
-    notes: [{ original: '原稿不导出', text: '只保留改稿', day: '2026-06-18' }],
+    notes: notes.map(({ original, text, day }) => ({ original, text, day })),
   })
   assert.equal(r.error, undefined)
-  const { importBatch, ...entry } = r.state.memories[0]
+  const { importBatch } = r.state.memories[0]
   assert.ok(importBatch)
+  assert.deepEqual(
+    r.state.memories.map((m) => m.origin),
+    ['Claude Code · 2026-06-18', 'Claude Code'],
+  )
   assert.equal((await run({ ...base, action: 'backup' })).error, undefined)
   const raw = readFileSync(path, 'utf8')
   assert.ok(!raw.includes(importBatch.id) && !raw.includes('原稿不导出'))
   const copy = await run({ ...base, action: 'restore', token: (await preview()).token })
   assert.equal(copy.error, undefined)
   assert.notEqual(copy.state.person, person)
-  assert.notEqual(copy.state.memories[0].id, entry.id)
-  assert.deepEqual(copy.state.memories, [{ ...entry, id: copy.state.memories[0].id }])
+  assert.equal(copy.state.memories.length, 2)
+  for (const [i, { importBatch: batch, ...entry }] of r.state.memories.entries()) {
+    assert.equal(batch?.id, importBatch.id)
+    const restored = copy.state.memories[i]
+    assert.notEqual(restored.id, entry.id)
+    assert.deepEqual(restored, { ...entry, id: restored.id })
+  }
   assert.ok((await engine.run({ op: 'undoNotes', person: copy.state.person, batch: importBatch.id })).error)
 })

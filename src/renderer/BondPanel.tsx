@@ -12,6 +12,7 @@ import {
   Trash,
 } from '@phosphor-icons/react'
 import { context, type Memory } from '../shared/api'
+import { noteOrigin } from '../shared/notes'
 import {
   categories,
   recallPlan,
@@ -47,6 +48,25 @@ function date(time?: number) {
   return time
     ? new Date(time).toLocaleDateString('zh-CN', { year: 'numeric', month: 'short', day: 'numeric' })
     : '早期记录'
+}
+
+function MemoryInfo({ memory }: { memory: Memory }) {
+  const { category, origin, updated } = memory
+  if (noteOrigin(origin)) {
+    const [source, day] = origin.split(' · ')
+    return (
+      <>
+        {category} · {source}
+        <br />
+        {day ? '笔记日期 ' + day : '笔记日期未知'}
+      </>
+    )
+  }
+  return (
+    <>
+      {category} · {origin === '建议' ? '已确认' : (origin ?? '手动')} · {date(updated)}
+    </>
+  )
 }
 
 export function BondPanel({
@@ -356,8 +376,7 @@ export function BondPanel({
                         }}
                       />
                       <small className="grow">
-                        {m.category} · {m.origin === '建议' ? '已确认' : (m.origin ?? '手动')} ·{' '}
-                        {date(m.updated)}
+                        <MemoryInfo memory={m} />
                       </small>
                       <button
                         aria-pressed={!!m.pinned}
@@ -386,6 +405,7 @@ export function BondPanel({
                         {!m.enabled ? '已停用' : canRecall.has(m.id) ? '下次会带入' : '下次不带入'}
                         {m.enabled && <span> · {reasons.get(m.id)}</span>}
                       </small>
+                      {noteOrigin(m.origin) && <small>更新于 {date(m.updated)}</small>}
                       <SourceLink memory={m} jump={jump} />
                     </div>
                   </div>

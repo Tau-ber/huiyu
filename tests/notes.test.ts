@@ -38,6 +38,104 @@ test('只解析选中的正文，不加载索引链接、注释、代码或规�
   }
 })
 
+for (const source of sources) {
+  test(source + ' 的日期只在本节和子节生效，同级或上级换节后恢复文件默认值', () => {
+    const section = [
+      '## 2026-06-18 周四',
+      '周四试茶',
+      '### 当天其他事项',
+      '画画',
+      '## 长期偏好',
+      '我喜欢绘画',
+      '### 2026-06-23',
+      '临时清单',
+      '### 2026-02-29',
+      '周末散步',
+      '# 归档',
+      '读书',
+    ].join('\r\n')
+    const dated = '2026-06-09.md'
+    const { notes } = parseNotes(source, [
+      { name: dated, body: section },
+      { name: dated, body: '---\ndate: 2026-06-10\nupdated: 2026-02-29\n---\n' + section },
+      { name: '2026-06-11.md', body: '# 2026-06-12\n另一篇' },
+      { name: 'MEMORY.md', body: '开头\n' + section },
+    ])
+    const expected = (day: string) => ['2026-06-18', '2026-06-18', day, '2026-06-23', day, day]
+    assert.deepEqual(
+      notes.map((n) => n.day),
+      [...expected('2026-06-09'), ...expected('2026-06-10'), '2026-06-12', '', ...expected('')],
+    )
+  })
+}
+
+test('跳级、无效日期、空标题先结束旧节，再向上找有效日期', () => {
+  const body = [
+    '# 2024-02-29',
+    '### 2026-06-18',
+    '   ######\t明细',
+    '深层',
+    '### 2026-02-29',
+    '无效日期的同级',
+    '##### 2026-06-20',
+    '子节覆盖',
+    '## 返回第二级',
+    '恢复父节',
+    '#',
+    '没有日期',
+  ].join('\n')
+  const { notes } = parseNotes('Codex', [{ name: 'MEMORY.md', body }])
+  assert.deepEqual(
+    notes.map((n) => n.day),
+    ['2026-06-18', '2024-02-29', '2026-06-20', '2024-02-29', ''],
+  )
+})
+
+test('缩进代码、围栏、注释及非标题的井号不应更改日期', () => {
+  const body = [
+    '# 2026-06-18',
+    '    # 2026-06-01',
+    '甲',
+    '\t# 2026-06-02',
+    '乙',
+    ' \t# 2026-06-03',
+    '丙',
+    '####### 2026-06-04',
+    '丁',
+    '~~~md',
+    '# 其他',
+    '~~~',
+    '<!--',
+    '# 2026-06-05',
+    '-->',
+    '#标签',
+    '戊',
+  ].join('\n')
+  const { notes } = parseNotes('Claude Code', [{ name: 'topic.md', body }])
+  assert.deepEqual(
+    notes.map((n) => n.day),
+    Array(5).fill('2026-06-18'),
+  )
+})
+
+test('标题末尾的注释不遮蔽换节，也不把注释里的日期当作正文日期', () => {
+  const body = [
+    '# 2026-06-18 <!-- 2025-12-31 -->',
+    '甲',
+    '# 其他 <!-- 2026-06-19 -->',
+    '乙',
+    '# 2026-06-20 <!--',
+    '# 2026-06-21',
+    '-->',
+    '丙',
+  ].join('\n')
+  const { notes } = parseNotes('Codex', [{ name: 'MEMORY.md', body }])
+  assert.deepEqual(
+    notes.map((n) => n.day),
+    ['2026-06-18', '', '2026-06-20'],
+  )
+})
+
 test('日期和容量边界，超限或文件错误时整批拒绝', () => {
   const name = '2024-02-29.md'
   assert.equal(acceptsNote('OpenClaw', '2026-02-29.md'), false)
