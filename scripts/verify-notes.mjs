@@ -82,6 +82,58 @@ const accept = async (n) => {
   )
 }
 
+async function verifyReferenceImport() {
+  const sample = '- [饮食偏好]\n- 我喜欢石榴\n\n[饮食偏好]: topic.md'
+  const readPreview = async () => {
+    await visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+    return panel()
+      .locator('textarea')
+      .evaluateAll((fields) => fields.map((f) => f.value))
+  }
+  for (const source of ['Codex', 'Claude Code', 'OpenClaw']) {
+    await start()
+    await click(source)
+    await upload(['MEMORY.md', sample])
+    assert.deepEqual(await readPreview(), ['我喜欢石榴'])
+    await click('选择无冲突项')
+    assert.equal(await panel().locator('.note-row input:checked').count(), 1)
+    await visible(panel().getByText(/文件 1 · 第 2 行/))
+    if (source === 'Codex') await shot('shortcut', 1100, 810)
+    assert.deepEqual((await snapshot()).memories, [])
+    await accept(1)
+    await click('完成')
+    const saved = (await snapshot()).memories
+    assert.deepEqual(
+      saved.map((m) => [m.text, m.importBatch.position.line, m.enabled, m.origin]),
+      [['我喜欢石榴', 2, false, source]],
+    )
+    if (source === 'Codex' && process.env.SU7_SHOTS)
+      await page.screenshot({ path: '.tmp/notes-saved.png', scale: 'css' })
+    await start()
+    await click('导入记录 · 1')
+    await click('撤销这批')
+    await click('确认撤销 1 条')
+    await visible(panel().getByText(/已撤销 1 条/))
+    await click('完成')
+    assert.deepEqual((await snapshot()).memories, [])
+    console.log('通过 · ' + source + ' 过滤同文件简写引用，选择无冲突项后只保存第 2 行，默认停用，撤销回空')
+  }
+  await start()
+  await upload(
+    [
+      'MEMORY.md',
+      '[FOOD]: topic.md\n\n- [Food]\n- [周末] 学围棋\n- [别册]\n- [户外]\n- [日程]\n\n[周末]: topic.md\n<!--\n[户外]: topic.md\n-->\n~~~\n[日程]: topic.md\n~~~',
+    ],
+    ['MEMORY.md', '[别册]: topic.md\n\n- [food]'],
+  )
+  assert.deepEqual(await readPreview(), ['[周末] 学围棋', '[别册]', '[户外]', '[日程]', '[food]'])
+  await shot('literal', 1100, 810)
+  await page.keyboard.press('Escape')
+  await panel().waitFor({ state: 'hidden' })
+  assert.deepEqual((await snapshot()).memories, [])
+  console.log('通过 · 前置定义忽略英文大小写，同名文件不串用，注释、围栏中的定义无效，方括号正文保留')
+}
+
 async function verifyContinueBatches() {
   const files = ['OpenClaw', 'Codex', 'Claude Code'].map((source, i) => ({
     name: ['2026-06-18.md', 'memory_summary.md', 'topic.md'][i],
@@ -93,8 +145,12 @@ async function verifyContinueBatches() {
       '- 排版要求',
       '生活记录',
       '--------',
-      '- `topic.md` — 主题条目',
+      '- [行程目录]',
       ...Array.from({ length: i === 2 ? 81 : 80 }, (_, n) => '行程 ' + (i * 80 + n + 1)),
+      '',
+      '[行程目录]: trips.md',
+      '',
+      '- `topic.md` — 主题条目',
     ].join('\n'),
   }))
   const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
@@ -113,7 +169,7 @@ async function verifyContinueBatches() {
     await append(files[1])
     await segment()
     await append(files[2])
-    await visible(panel().getByText(/共 241 条.*另过滤 3 行/))
+    await visible(panel().getByText(/共 241 条.*另过滤 9 行/))
     await segment()
     await visible(panel().getByText('已排除规则章节中的 3 行', { exact: true }))
     assert.equal((await snapshot()).memories.length, 0)
@@ -129,6 +185,12 @@ async function verifyContinueBatches() {
     assert.equal((await snapshot()).memories.length, 120)
   }
 
+  await load241()
+  await choose(1).check()
+  await shot('shortcut-segments', 1100, 810)
+  await page.keyboard.press('Escape')
+  await panel().waitFor({ state: 'hidden' })
+  assert.deepEqual((await snapshot()).memories, [])
   await first()
   await click('继续核对 121 条')
   await segment()
@@ -1772,6 +1834,7 @@ try {
   await launch()
   const original = await snapshot()
   await open()
+  await verifyReferenceImport()
   await verifyContinueBatches()
   await verifyLocatedConflict()
   await verifyPendingDraft()

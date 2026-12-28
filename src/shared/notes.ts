@@ -140,6 +140,33 @@ function sectionHeading(raw: string, next = '') {
   return { level, rule, day: title.match(/^(\d{4}-\d\d-\d\d)\b/)?.[1], underlined: !atx }
 }
 
+function referenceKey(label: string) {
+  return label
+    .trim()
+    .replace(/[ \t]+/g, ' ')
+    .toLowerCase()
+}
+
+// Recognize one-line definitions without resolving or retaining the destination.
+function referenceDefinition(raw: string) {
+  const def = raw.trimEnd().match(/^ {0,3}\[([^\[\]]{1,999})\]:[ \t]*(\S.*)$/)
+  if (!def) return
+  // Escaped punctuation cannot close a destination, title or parenthesis.
+  const value = def[2].replace(/\\[\\<>()"']/g, '_')
+  const target = value.match(/^(<[^<>]*>|[^\s<>]+)(?:[ \t]+(?:"[^"]*"|'[^']*'|\([^()]*\)))?$/)?.[1]
+  if (!target) return
+  if (!target.startsWith('<')) {
+    let depth = 0
+    for (const char of target) {
+      if (char === '(') depth++
+      if (char === ')') depth--
+      if (depth < 0) return
+    }
+    if (depth) return
+  }
+  return referenceKey(def[1])
+}
+
 // No Markdown rendering, path resolution, includes, or lookup outside this selection.
 export function parseNotes(source: NoteSource, files: { name: string; body: string }[]) {
   if (!sources.includes(source) || !files.length || files.length > maxNoteFiles)
@@ -167,6 +194,8 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
     }
     // Level zero is the file fallback. Only dated ancestors need a stack entry.
     const dates = [{ level: 0, day: fileDay }]
+    const first = notes.length
+    const definitions = new Set<string>()
     let ruleLevel = 0
     let fence = '',
       comment = false
@@ -203,6 +232,10 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
         ruleLines++
         continue
       }
+      if (line.startsWith('[') && line.includes(']:')) {
+        const key = referenceDefinition(raw)
+        if (key) definitions.add(key)
+      }
       const text = line.replace(listMarker, '').trim()
       if (
         /^(?:[>|#@]|[-*_]{3,}$|={3,}$|\[[^\]]*\](?::|\[)|[$%]\s|(?:user|tool)\s*:)/i.test(text) ||
@@ -221,6 +254,17 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
         original: text,
         text,
       })
+    }
+    // Definitions may follow their uses. Compact only this file's candidates,
+    // even when another selected file has the same name.
+    if (definitions.size) {
+      let keep = first
+      for (let i = first; i < notes.length; i++) {
+        const match = notes[i].text.match(/^\[([^\[\]]{1,999})\]$/)
+        if (match && definitions.has(referenceKey(match[1]))) skipped++
+        else notes[keep++] = notes[i]
+      }
+      notes.length = keep
     }
   }
   return { notes, skipped, ruleLines }

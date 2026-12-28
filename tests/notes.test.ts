@@ -66,6 +66,83 @@ test('每次读取按本次来源检查文件名并标注每一行，同名笔�
   }
 })
 
+test('三种来源仅排除本文件有定义的独立引用，定义前后、大小写与空格不影响原位置', () => {
+  const name = 'MEMORY.md'
+  for (const source of sources) {
+    const { notes, skipped } = parseNotes(source, [
+      { name, body: '- [饮食偏好]\n- 我喜欢石榴\n\n[饮食偏好]: topic.md' },
+      {
+        name,
+        body: '[FOOD\t  Index]: <food notes.md> "食谱"\r\n\r\n1. [ Food INDEX ]\r\n[周末] 学围棋\r\n[饮食偏好]',
+      },
+      { name, body: '[food index]\n- [周末]\n[周末] 学围棋\n\n[周末]: notes(1).md' },
+    ])
+    assert.equal(skipped, 6)
+    assert.deepEqual(
+      notes.map((n) => [n.fileIndex, n.line, n.text]),
+      [
+        [0, 2, '我喜欢石榴'],
+        [1, 4, '[周末] 学围棋'],
+        [1, 5, '[饮食偏好]'],
+        [2, 1, '[food index]'],
+        [2, 3, '[周末] 学围棋'],
+      ],
+    )
+  }
+})
+
+test('转义的标题引号、括号与尖括号按普通字符处理', () => {
+  for (const target of ['topic.md "我爱 \\"围棋\\""', '<目录\\>笔记.md>', 'notes\\(1.md (标题)']) {
+    const { notes, skipped } = parseNotes('Codex', [
+      { name: 'MEMORY.md', body: '[周末]\n\n[周末]: ' + target },
+    ])
+    assert.equal(skipped, 2, target)
+    assert.deepEqual(notes, [])
+  }
+})
+
+test('不存在、不可见或无效的引用定义不能排除方括号正文', () => {
+  const name = 'MEMORY.md'
+  const definition = '[周末]: topic.md'
+  for (const ignored of [
+    '',
+    '<!-- ' + definition + ' -->',
+    '<!--\n' + definition + '\n-->',
+    '~~~md\n' + definition + '\n~~~',
+    '```\n' + definition + '\n```',
+    '    ' + definition,
+    '\t' + definition,
+    '---\n' + definition + '\n---',
+    '# 工作规则\n' + definition + '\n# 笔记',
+    '[周末]:   ',
+    '[周末]: <未结束',
+    '[周末]: foo bar',
+    '[周末]: notes(1.md',
+    '[周末]: topic.md "未结束\\"',
+    '[周末]: <未结束\\>',
+  ]) {
+    const result = parseNotes('Codex', [{ name, body: ignored + '\n\n- [周末]\n保留[周末]' }])
+    assert.deepEqual(
+      result.notes.map((n) => n.text),
+      ['[周末]', '保留[周末]'],
+      ignored,
+    )
+  }
+})
+
+test('分段之前过滤全部匹配项，后置定义不改变日期、行号或规则计数', () => {
+  const body = ['# 2026-06-18', ...Array(121).fill('- [索引]'), '晨跑', '', '[索引]: ../未选择.md'].join(
+    '\n',
+  )
+  const { notes, skipped, ruleLines } = parseNotes('OpenClaw', [{ name: 'MEMORY.md', body }])
+  assert.deepEqual(
+    notes.map((n) => [n.text, n.day, n.line]),
+    [['晨跑', '2026-06-18', 123]],
+  )
+  assert.equal(skipped, 122)
+  assert.equal(ruleLines, 0)
+})
+
 test('只解析选中的正文，不加载索引链接、注释、代码或规则', () => {
   const { notes } = parseNotes('Claude Code', [
     {
