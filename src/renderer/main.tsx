@@ -3,6 +3,7 @@ import { displayName } from '../shared/brand'
 import { CompanionBreak } from './CompanionBreak'
 import { Seek } from './Seek'
 import type { Seed } from './Journey'
+import type { NoteTarget } from '../shared/notes'
 import { Search, type Location } from './Search'
 import { createRoot } from 'react-dom/client'
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
@@ -96,7 +97,7 @@ function App({ s, apply, warning }: { warning?: string; s: State; apply: (s: Sta
   const [wake, setWake] = useState(0)
   const [panel, setPanel] = useState<Panel>()
   const [serial, setSerial] = useState(0)
-  const [memory, setMemory] = useState<Seed>()
+  const [memory, setMemory] = useState<Seed | NoteTarget>()
   const [seeking, setSeeking] = useState(false)
   const [reminderTarget, setReminderTarget] = useState<HTMLDivElement | null>(null)
   const [collapsed, collapse] = useState(false)
@@ -142,7 +143,7 @@ function App({ s, apply, warning }: { warning?: string; s: State; apply: (s: Sta
       }),
     [],
   )
-  function open(next?: Panel, initial?: Seed) {
+  function open(next?: Panel, initial?: Seed | NoteTarget) {
     setPanel(next)
     setMemory(initial)
     setSerial((i) => i + 1)

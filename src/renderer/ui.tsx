@@ -2,12 +2,13 @@ import { createContext, useContext, useEffect, useRef, type ReactNode } from 're
 import { X } from '@phosphor-icons/react'
 import type { Card } from '../shared/personas'
 import type { Command, Result, State } from '../shared/api'
+import type { NoteTarget } from '../shared/notes'
 
 export type Panel = 'person' | 'create' | 'memory' | 'services' | 'add' | 'device' | 'archive' | 'context'
 export type UI = {
   s: State
   run: (c: Command) => Promise<Result>
-  open: (p?: Panel) => void
+  open: (p?: Panel, target?: NoteTarget) => void
   toast: (text: string) => void
   confirm: (message: string, action: () => void) => void
 }

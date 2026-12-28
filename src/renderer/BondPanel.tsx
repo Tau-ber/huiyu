@@ -78,7 +78,7 @@ export function BondPanel({
   query,
   preview,
 }: {
-  initial?: Seed
+  initial?: Seed | OriginTarget
   locate: (l: Location) => void
   write: (m: Memory) => void
   query: string
@@ -91,7 +91,7 @@ export function BondPanel({
   const room = s.rooms.find((r) => r.id === s.room)!
   const [tab, setTab] = useState<Tab>(preview ? '下次请求' : '记忆')
   const [draft, setDraft] = useState<Draft | null>(
-    initial ? { ...fresh(initial.text), fromLine: initial.line } : null,
+    initial && 'line' in initial ? { ...fresh(initial.text), fromLine: initial.line } : null,
   )
   const [filter, setFilter] = useState('')
   const [search, setSearch] = useState('')
@@ -100,7 +100,9 @@ export function BondPanel({
   const [shown, setShown] = useState(40)
   // Keep the dialog mounted even when undo removes the located card.
   const [importing, setImporting] = useState<{ resume?: OriginTarget }>()
-  const [target, setTarget] = useState<OriginTarget>()
+  const [target, setTarget] = useState<OriginTarget | undefined>(
+    initial && 'batch' in initial ? initial : undefined,
+  )
   const card = useRef<HTMLDivElement>(null)
   const located = target && batchMemory(s, target)
   function locateNote(item: OriginTarget) {

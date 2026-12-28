@@ -82,6 +82,67 @@ const accept = async (n) => {
   )
 }
 
+async function verifyTurnOrigins() {
+  await launch()
+  await open()
+  const texts = ['我们一起在西湖边散步', '我们一起在北海边散步']
+  for (const text of texts) {
+    await start()
+    await click('Codex')
+    await upload(['topic.md', '---\ndate: 2026-06-20\n---\n' + text])
+    await visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+    await click('选择无冲突项')
+    await accept(1)
+    await click('完成')
+    await mem(text).getByLabel('启用此记忆').click()
+    await visible(mem(text).getByRole('checkbox', { checked: true }))
+  }
+  await close()
+  await q('.composer textarea').fill('你还记得哪些散步的地点？')
+  await title('发送').click()
+  await visible(q('article.theirs[data-status="done"]'))
+  await app.close()
+  await launch()
+  const row = (i) => q('.used-row').filter({ hasText: texts[i] })
+  await click('本轮带入')
+  for (const i of [0, 1]) {
+    const source = await row(i).locator('.used-origin').innerText()
+    assert.match(source, /Codex · 2026-06-20 · 本批文件 1 · 第 4 行/)
+    assert.ok(source.includes('批次 ' + (i + 1) + ' · 导入于'))
+  }
+  await row(1).getByText('定位记忆').click()
+  const card = page.getByRole('group', { name: '已定位的记忆' })
+  await visible(card)
+  assert.equal(await card.locator('.raw').innerText(), texts[1])
+  await click('查看本批')
+  const batch = page.getByRole('dialog', { name: '本批来源' })
+  await visible(batch)
+  assert.deepEqual(await batch.locator('li div').allTextContents(), [texts[1]])
+  await page.keyboard.press('Escape')
+  await batch.waitFor({ state: 'hidden' })
+  await close()
+  await click('本轮带入')
+  await row(0).getByText('停用记忆').click()
+  const confirm = page.getByRole('dialog', { name: '请确认' })
+  assert.match(await confirm.innerText(), /批次 1 · 导入于/)
+  await confirm.getByText('取消', { exact: true }).click()
+  assert.equal(await q('.used-row').count(), 2)
+  await row(0).getByText('停用记忆').click()
+  await confirm.getByText('确认', { exact: true }).click()
+  await visible(q('dialog').getByText(/部分记忆已修改/))
+  assert.deepEqual(await q('.used-row p').allTextContents(), [texts[1]])
+  assert.deepEqual(
+    (await snapshot()).memories.map((m) => m.enabled),
+    [false, true],
+  )
+  assert.deepEqual(errors, [])
+  await app.close()
+  app = undefined
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir)
+  console.log('通过 · 从回复回查同来源同位置异批，重启定位第二批，取消不变，确认只停用第一批')
+}
+
 async function verifyOriginScopes() {
   await launch()
   const rows = Array.from({ length: 42 }, (_, i) => '植物观察记录 ' + String(i + 1).padStart(2, '0'))
@@ -3174,6 +3235,7 @@ async function verifyRuleSections(otherMemories) {
 }
 
 try {
+  await verifyTurnOrigins()
   await verifyOriginScopes()
   await verifySelectedUndo()
   await verifyProfileSummary()

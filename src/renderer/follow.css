@@ -66,6 +66,23 @@ dialog[open] > .used-list {
 .used-row p {
   font-size: 14px;
 }
+.used-origin {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 6px;
+  line-height: 1.6;
+}
+.used-origin small {
+  white-space: pre-line;
+}
+.used-origin button {
+  flex: none;
+  color: #126153;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .send-content .once-option {
   margin: 10px 0;
   font-size: 13px;

@@ -113,6 +113,7 @@ export type Command =
   | BondCommand
   | ArchiveCommand
   | { op: 'turnUse'; room: string; reply: string }
+  | { op: 'disableTurnMemory'; room: string; reply: string; person: string; id: string }
   | { op: 'follow'; room: string; value: boolean }
   | { op: 'dropTopic'; room: string; reply: string }
   | { op: 'search'; person: string; query: string; mode?: Mode; scope?: Hit['role'] }

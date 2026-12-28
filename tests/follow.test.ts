@@ -221,6 +221,39 @@ test('停用再开启、改写或删除记忆不会复活旧链接，记录只�
   assert.equal(s.all('SELECT * FROM turn_fact').length, 0)
 })
 
+test('从本轮带入停用前复查角色、会话和有效关联，拒绝错项与过期确认', async (t) => {
+  const { run, state, room, person, done, use, id, add } = await setup(t)
+  const reply = await done()
+  const off = { op: 'disableTurnMemory', room, person, reply, id } as const
+  const control = '我们一起在北海边散步'
+  await run({ ...add, text: control })
+  const other = state().memories.find((m) => m.text === control)!
+  await run({ ...off, id: other.id }, true)
+  await run({ ...off, room: '另一会话' }, true)
+  await run({ ...off, person: '另一角色' }, true)
+  await run({ ...off, reply: state().lines[0].id }, true)
+  assert.ok(state().memories.every((m) => m.enabled))
+  const r = await run(off)
+  assert.deepEqual(r.use, await use(reply))
+  assert.equal(r.use?.count, 1)
+  assert.deepEqual(r.use?.items, [])
+  assert.equal(state().topic, undefined)
+  assert.deepEqual(
+    state().memories.find((m) => m.id === other.id),
+    other,
+  )
+  await run(off, true)
+  await run({ ...add, id })
+  await run(off, true)
+  const later = await done()
+  const updated = '我们一起在西湖边骑车'
+  await run({ ...add, id, text: updated })
+  await run({ ...off, reply: later }, true)
+  const now = state().memories.find((m) => m.id === id)!
+  assert.ok(now.enabled)
+  assert.equal(now.text, updated)
+})
+
 test('其他角色和分支无法查原记录，删除原会话级联清理', async (t) => {
   const { s, run, done, state, room, person, requests } = await setup(t)
   const reply = await done()

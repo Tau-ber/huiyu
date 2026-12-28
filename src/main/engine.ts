@@ -126,6 +126,27 @@ export class Engine {
         return { state: this.state(), phrases: list }
       }
       if (c.op === 'turnUse') return { state: this.state(), use: readUse(this.store, c.room, c.reply) }
+      if (c.op === 'disableTurnMemory') {
+        const s = this.store
+        // Recheck the live link inside the write. Never write back text from a stale dialog.
+        const use = s.transaction(
+          () => {
+            check(c.person === s.profile.person, '角色已切换，请重新确认。')
+            const record = readUse(s, c.room, c.reply)
+            check(
+              record.items.some((item) => item.id === c.id),
+              '这条记忆的关联已变化，请重新核对。',
+            )
+            check(
+              s.run('UPDATE memories SET enabled=0 WHERE id=? AND person=? AND enabled=1', c.id, c.person)
+                .changes,
+            )
+            return readUse(s, c.room, c.reply)
+          },
+          { saveSettings: false },
+        )
+        return { state: this.state(), use }
+      }
       if (c.op === 'search') {
         check(c.person === this.store.profile.person)
         return { state: this.state(), hits: search(this.store, c.query, c.mode, c.scope) }

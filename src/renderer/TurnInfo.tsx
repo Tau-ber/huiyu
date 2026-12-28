@@ -2,7 +2,8 @@ import { useState } from 'react'
 import { BookBookmark, LinkSimpleHorizontal, X, ArrowBendDownRight } from '@phosphor-icons/react'
 import { recallPlan } from '../shared/bond'
 import { followCandidate, linkLimit, type UseDetail } from '../shared/follow'
-import type { Line } from '../shared/api'
+import type { Line, Memory } from '../shared/api'
+import { noteOrigin, notePositionLabel } from '../shared/notes'
 import { Modal, useApp } from './ui'
 import './follow.css'
 
@@ -14,25 +15,49 @@ const kindLabel = {
   selected: '手动选择',
 }
 
+function importLabel(m: Memory, batches: Map<string, number>) {
+  const batch = m.importBatch
+  if (!noteOrigin(m.origin) && !batch) return
+  const origin = noteOrigin(m.origin) ? m.origin : '未记录工具来源'
+  if (!batch) return origin + ' · 无本机批次 · 未记录原位置'
+  const time = new Date(batch.at).toLocaleString('zh-CN', { hour12: false })
+  return `${origin} · ${notePositionLabel(batch.position)}\n批次 ${batches.get(batch.id)} · 导入于 ${time}`
+}
+
 export function TurnInfo({ line }: { line: Line }) {
-  const { s, run, confirm, toast } = useApp()
-  const [data, show] = useState<UseDetail>()
+  const { s, run, open, confirm, toast } = useApp()
+  const [record, show] = useState<{ data: UseDetail; version: number }>()
   if (!line.recorded || line.role !== 'assistant' || line.status !== 'done') return null
-  const current = data ? new Map(s.memories.map((m) => [m.id, m])) : undefined
-  const active = data?.items.filter((it) => current?.get(it.id)?.enabled) ?? []
+  async function load() {
+    const r = await run({ op: 'turnUse', room: s.room, reply: line.id })
+    if (r.use) show({ data: r.use, version: r.state.version })
+  }
+  const trigger = (
+    <button title="查看本轮带入的历史、记忆和偏好" onClick={load}>
+      <BookBookmark />
+      本轮带入
+    </button>
+  )
+  if (!record) return trigger
+  const { data, version } = record
+  const current = new Map<string, Memory>()
+  // Local numbers distinguish even same-second imports. Navigation uses the original IDs.
+  const batches = new Map<string, number>()
+  for (const m of s.memories) {
+    current.set(m.id, m)
+    const id = m.importBatch?.id
+    if (id && !batches.has(id)) batches.set(id, batches.size + 1)
+  }
+  const active = data.items.filter((it) => current.get(it.id)?.enabled)
   return (
     <>
-      <button
-        title="查看本轮带入的历史、记忆和偏好"
-        onClick={async () => {
-          const r = await run({ op: 'turnUse', room: s.room, reply: line.id })
-          if (r.use) show(r.use)
-        }}
-      >
-        <BookBookmark />
-        本轮带入
-      </button>
-      {data && (
+      {trigger}
+      {version !== s.version ? (
+        <Modal title="本轮带入" close={() => show(undefined)}>
+          <p>当前资料已更新，请重新核对本轮记录。</p>
+          <button onClick={load}>重新核对</button>
+        </Modal>
+      ) : (
         <Modal title="本轮带入" close={() => show(undefined)}>
           <section className="use-summary">
             <strong className="clip">{line.model}</strong>
@@ -43,7 +68,9 @@ export function TurnInfo({ line }: { line: Line }) {
           {active.length > 0 && (
             <div className="used-list">
               {active.map((item) => {
-                const m = current!.get(item.id)!
+                const m = current.get(item.id)!
+                const source = importLabel(m, batches)
+                const batch = m.importBatch
                 return (
                   <div key={item.id} className="used-row">
                     <div className="row spread">
@@ -51,16 +78,20 @@ export function TurnInfo({ line }: { line: Line }) {
                       <button
                         onClick={() =>
                           confirm(
-                            '停用这条长期记忆？之后不再自动带入，原聊天中的文字仍然保留。',
+                            (source ? source.replace('\n', ' · ') + '。' : '') +
+                              '停用这条长期记忆？之后不再自动带入，原聊天中的文字仍然保留。',
                             async () => {
                               const r = await run({
-                                op: 'memory',
+                                op: 'disableTurnMemory',
+                                room: s.room,
+                                reply: line.id,
                                 id: m.id,
                                 person: s.person,
-                                text: m.text,
-                                enabled: false,
                               })
-                              if (!r.error) toast('已停用。可在记忆面板重新启用。')
+                              if (r.use) {
+                                show({ data: r.use, version: r.state.version })
+                                toast('已停用。可在记忆面板重新启用。')
+                              }
                             },
                           )
                         }
@@ -69,6 +100,21 @@ export function TurnInfo({ line }: { line: Line }) {
                       </button>
                     </div>
                     <p className="raw">{m.text}</p>
+                    {source && (
+                      <div className="used-origin">
+                        <small>{source}</small>
+                        {batch && (
+                          <button
+                            onClick={() => {
+                              show(undefined)
+                              open('memory', { person: s.person, batch: batch.id, id: m.id })
+                            }}
+                          >
+                            定位记忆
+                          </button>
+                        )}
+                      </div>
+                    )}
                   </div>
                 )
               })}
