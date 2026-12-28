@@ -110,7 +110,7 @@ export function BondPanel({
       return false
     }
     // Reopening this exact card through its batch should retain the way back.
-    setTarget(!item.search && next === located ? target : item)
+    setTarget(!item.search && next === located ? { ...item, search: target?.search } : item)
     return true
   }
   useEffect(() => {
