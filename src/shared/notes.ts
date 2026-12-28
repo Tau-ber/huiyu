@@ -10,23 +10,42 @@ export const examples: Record<NoteSource, string> = {
 }
 // Both numbers are one-based and meaningful only within one local import batch.
 export type NotePosition = { fileNumber: number; line: number }
+// Only the displayed conflict is acknowledged, never the chat it came from.
+type ComparedNote = Pick<Memory, 'id' | 'text' | 'enabled' | 'origin' | 'importBatch'>
+export function sameNoteConflict(a?: ComparedNote, b?: ComparedNote) {
+  return (
+    a?.id === b?.id &&
+    a?.text === b?.text &&
+    a?.enabled === b?.enabled &&
+    a?.importBatch?.id === b?.importBatch?.id &&
+    a?.importBatch?.changed === b?.importBatch?.changed
+  )
+}
 export type Note = {
   original: string
   text: string
   day: string
   source?: NoteSource
   position?: NotePosition
+  checkedAgainst?: ComparedNote
 }
 // Direct matches only. A revised line may match one row by original and another by edit.
 export type NoteCheck = {
   blocked?: string
   conflict?: string
+  existing?: ComparedNote
   // The first hint may refer to a saved memory. Keep all conflicting rows in this preview.
   conflictRows?: number[]
   duplicates?: number[]
 }
 export type NoteCommand = { person: string } & (
-  | { op: 'checkNotes' | 'importNotes'; source: NoteSource; notes: Note[]; priorBatches?: string[] }
+  | {
+      op: 'checkNotes' | 'importNotes'
+      source: NoteSource
+      notes: Note[]
+      priorBatches?: string[]
+      reviewHistory?: boolean
+    }
   | { op: 'undoNotes'; batch: string }
 )
 export type Batch = { id: string; at: number; changed: boolean; position?: NotePosition }

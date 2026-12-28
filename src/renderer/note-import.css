@@ -124,6 +124,17 @@ dialog[aria-label='导入记忆笔记'] .note-scroll {
 .note-row small {
   overflow-wrap: anywhere;
 }
+.note-warning {
+  display: grid;
+  gap: 3px;
+  padding: 8px 10px;
+  background: #fff7e8;
+  border-radius: 7px;
+}
+.note-warning small {
+  color: #79501f;
+  line-height: 1.5;
+}
 .note-row .note-conflict {
   color: #895213;
 }

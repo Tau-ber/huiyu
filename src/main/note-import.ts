@@ -4,13 +4,14 @@ import {
   maxNoteFiles,
   maxNotes,
   noteProblem,
+  sameNoteConflict,
   sources,
   validDay,
   type NoteCommand,
   type NoteCheck,
 } from '../shared/notes'
 import { guessCategory } from '../shared/bond'
-import { conflicts } from '../shared/changes'
+import { conflicts, indexNoteConflicts } from '../shared/changes'
 import { getMemories, memoryHash } from './bond'
 import { check, type Store } from './store'
 
@@ -36,7 +37,8 @@ export function importNotes(s: Store, c: NoteCommand) {
       { saveSettings: false },
     )
   }
-  const { source, notes, priorBatches = [] } = c
+  const { source, notes, priorBatches = [], reviewHistory = false } = c
+  check(typeof reviewHistory === 'boolean')
   check(
     sources.includes(source) && Array.isArray(notes) && notes.length > 0 && notes.length <= maxNotes,
     '请检查笔记来源和数量。',
@@ -60,14 +62,18 @@ export function importNotes(s: Store, c: NoteCommand) {
     const local = s.db.prepare(`SELECT 1 FROM bond_ignored WHERE person=? AND hash=?
       UNION ALL SELECT 1 FROM bond_candidates WHERE person=? AND hash=? LIMIT 1`)
     const preview: NoteCheck[] = []
-    // Compare earlier batches of this selection without enabling them for chat.
-    const candidates = saved
-      .filter(
-        (m) =>
-          ['称呼', '喜好'].includes(m.category ?? '') &&
-          (m.enabled || (m.importBatch && prior.has(m.importBatch.id))),
-      )
-      .map((m) => (m.enabled ? m : { ...m, enabled: true }))
+    // Legacy callers compare enabled memories and explicitly named batches.
+    // The import UI also checks surviving local imports, after enabled facts.
+    const localImports = saved.filter((m) => !m.enabled && m.importBatch)
+    const findConflict = indexNoteConflicts(
+      reviewHistory
+        ? [
+            ...saved.filter((m) => m.enabled),
+            ...localImports.filter((m) => prior.has(m.importBatch!.id)),
+            ...localImports.filter((m) => !prior.has(m.importBatch!.id)),
+          ]
+        : saved.filter((m) => m.enabled || (m.importBatch && prior.has(m.importBatch.id))),
+    )
     const available: { index: number; keys: string[]; text: string; category: string }[] = []
     for (const [index, item] of notes.entries()) {
       check(
@@ -108,8 +114,13 @@ export function importNotes(s: Store, c: NoteCommand) {
         preview.push({ blocked })
         continue
       }
-      const conflict = conflicts({ text, category }, candidates)[0]?.text
-      preview.push(conflict ? { conflict } : {})
+      const existing = findConflict({ text, category })
+      const issue: NoteCheck = existing ? { conflict: existing.text } : {}
+      if (existing && reviewHistory) {
+        const { id, text, enabled, origin, importBatch } = existing
+        issue.existing = { id, text, enabled, origin, importBatch }
+      }
+      preview.push(issue)
       // Compare only eligible rows. No row owns a key until the user chooses it.
       for (const other of available) {
         if (keys.some((key) => other.keys.includes(key))) {
@@ -135,6 +146,11 @@ export function importNotes(s: Store, c: NoteCommand) {
     () => {
       const { preview, total } = review()
       check(!preview.some((x) => x.blocked || x.duplicates), '笔记有重复或内容已变化，请重新核对。')
+      if (reviewHistory)
+        check(
+          preview.every((issue, i) => sameNoteConflict(issue.existing, notes[i].checkedAgainst)),
+          '已有记忆发生变化，请重新核对笔记后再导入。',
+        )
       check(total + notes.length <= 20000, '导入后将超出角色记忆容量。')
       const batch = randomUUID(),
         at = Date.now()

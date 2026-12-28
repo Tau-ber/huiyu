@@ -325,6 +325,63 @@ test('续批只额外核对本窗口前批的喜好与称呼，不启用记忆�
   assert.equal(h.state().memories.length, 2)
 })
 
+test('重开笔记时按本角色现存导入记录查冲突，保留旧接口、查重和启用优先级', async (t) => {
+  const h = fixture(t)
+  const cmd = { person: h.state().person, source: 'OpenClaw' as const }
+  const first = await h.run({ ...cmd, op: 'importNotes', notes: [note('叫我小南'), note('我喜欢石榴')] })
+  await h.run({ op: 'memory', text: '我喜欢苹果', enabled: false })
+  h.restart()
+  const prior = h.state().memories
+  const notes = [note('叫我小北'), note('我讨厌石榴'), note('我讨厌苹果'), note('我喜欢石榴。')]
+  const inspect = async (priorBatches?: string[]) =>
+    (await h.run({ ...cmd, op: 'checkNotes', reviewHistory: true, notes, priorBatches })).noteChecks!
+  for (const ids of [undefined, [], [first.importedBatch!]]) {
+    const checks = await inspect(ids)
+    assert.equal(checks[0].conflict, prior[0].text)
+    assert.equal(checks[1].existing?.id, prior[1].id)
+    assert.equal(checks[1].existing?.enabled, false)
+    assert.equal(checks[1].existing?.origin, 'OpenClaw · 2026-06-18')
+    assert.equal(checks[1].existing?.importBatch?.position, undefined)
+    assert.deepEqual(checks.slice(2), [{}, { blocked: '已经保存' }])
+  }
+  assert.deepEqual(h.state().memories, prior)
+  assert.doesNotMatch(context(h.state()).system, /小南|石榴|苹果/)
+  await h.add('我偏爱石榴')
+  assert.equal((await inspect([first.importedBatch!]))[1].conflict, '我偏爱石榴')
+  await h.run({ op: 'undoNotes', person: cmd.person, batch: first.importedBatch! })
+  assert.deepEqual((await inspect())[0], {})
+})
+
+test('重查时拒绝缺失或过时的冲突确认，不部分保存，也不启用或覆盖已有记忆', async (t) => {
+  const h = fixture(t)
+  const cmd = { person: h.state().person, source: 'Claude Code' as const, reviewHistory: true }
+  const old = { ...note('我喜欢读书'), position: { fileNumber: 1, line: 2 } }
+  await h.run({ ...cmd, op: 'importNotes', notes: [old] })
+  const notes = [note('早晨散步'), note('我讨厌读书')]
+  const check = async () => (await h.run({ ...cmd, op: 'checkNotes', notes })).noteChecks![1].existing!
+  const submit = (checkedAgainst?: Awaited<ReturnType<typeof check>>) =>
+    h.engine.run({ ...cmd, op: 'importNotes', notes: [notes[0], { ...notes[1], checkedAgainst }] })
+  const saved = h.state().memories
+  const original = await check()
+  assert.deepEqual(original.importBatch?.position, old.position)
+  assert.ok((await submit()).error)
+  assert.ok((await submit({ ...original, id: 'different' })).error)
+  assert.deepEqual(h.state().memories, saved)
+  await h.run({ op: 'memory', ...saved[0], person: cmd.person, text: '我偏爱读书' })
+  const after = h.state().memories
+  assert.ok((await submit(original)).error)
+  assert.deepEqual(h.state().memories, after)
+  const revised = await check()
+  assert.equal(revised.text, '我偏爱读书')
+  assert.ok(revised.importBatch?.changed)
+  const result = await submit(revised)
+  assert.ok(result.importedBatch)
+  assert.deepEqual(h.state().memories.slice(0, 1), after)
+  assert.ok(h.state().memories.every((m) => !m.enabled))
+  await h.run({ op: 'undoNotes', person: cmd.person, batch: result.importedBatch! })
+  assert.deepEqual(h.state().memories, after)
+})
+
 test('原文或改稿为文件索引时复核和确认均拒绝，混合提交无部分写入', async (t) => {
   const h = fixture(t)
   const cmd = { person: h.state().person, source: 'Codex' as const }

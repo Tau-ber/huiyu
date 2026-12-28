@@ -254,7 +254,14 @@ function NoteDialog({ close, onLocate, resume }: ImportProps) {
       const r = await run(
         'batch' in action
           ? { op: 'undoNotes', person, batch: action.batch }
-          : { op: 'importNotes', person, source, notes: action.notes, priorBatches: data?.priorBatches },
+          : {
+              op: 'importNotes',
+              reviewHistory: true,
+              person,
+              source,
+              notes: action.notes,
+              priorBatches: data?.priorBatches,
+            },
       )
       if (r.error) {
         warn(r.error)

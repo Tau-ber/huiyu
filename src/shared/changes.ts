@@ -28,6 +28,28 @@ export function conflicts(fact: Fact, saved: Memory[]) {
   })
 }
 
+// Up to 120 preview rows can reference a role with 20,000 memories.
+// The caller supplies eligible records in display priority order. Never
+// change enabled flags or expand the chat/retirement conflict scope.
+export function indexNoteConflicts(records: Memory[]) {
+  const names = records.find((m) => m.category === '称呼')
+  const likes = new Map<string, Memory>()
+  const dislikes = new Map<string, Memory>()
+  for (const m of records) {
+    if (m.category !== '喜好') continue
+    const value = like(m.text)
+    if (!value) continue
+    const map = value.negative ? dislikes : likes
+    if (!map.has(value.target)) map.set(value.target, m)
+  }
+  return ({ text, category }: Fact) => {
+    if (category === '称呼') return names
+    if (category !== '喜好') return
+    const value = like(text)
+    if (value) return (value.negative ? likes : dislikes).get(value.target)
+  }
+}
+
 export function priorFact({ id, text, category }: Memory): PriorFact {
   return { id, text, category }
 }

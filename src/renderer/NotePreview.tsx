@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   acceptsNote,
+  notePositionLabel,
+  sameNoteConflict,
   sources,
   type Note,
   type NotePosition,
@@ -51,7 +53,12 @@ type Review = { notes: Note[]; checks: NoteCheck[]; person: string }
 function needsReview(i: number, next: Review, prior?: Review) {
   const issue = next.checks[i]
   if (!issue.conflict) return false
-  if (!prior || prior.notes[i]?.text !== next.notes[i].text || prior.checks[i]?.conflict !== issue.conflict)
+  if (
+    !prior ||
+    prior.notes[i]?.text !== next.notes[i].text ||
+    prior.checks[i]?.conflict !== issue.conflict ||
+    !sameNoteConflict(prior.checks[i]?.existing, issue.existing)
+  )
     return true
   return issue.conflictRows?.some(
     (j) => prior.notes[j]?.text !== next.notes[j].text || !prior.checks[i].conflictRows?.includes(j),
@@ -87,6 +94,31 @@ function reconcile(old: Choice, next: Review, prior?: Review): Choice {
       ? '追加后发现重复或冲突，已取消相关勾选，请重新核对。'
       : '改写后部分勾选重复、冲突或不可用，已取消这些勾选，请重新核对。',
   }
+}
+
+export function NoteConflict({ issue, id }: { issue: NoteCheck; id: string }) {
+  const old = issue.existing
+  const batch = old?.importBatch
+  return (
+    <div className="note-warning" id={id}>
+      <small className="note-conflict">可能冲突 · {issue.conflict}</small>
+      {old && (
+        <small>
+          已有记忆 · {old.enabled ? '已启用' : '已停用'}
+          {batch?.changed && ' · 已改动'}
+          {batch && (
+            <>
+              {' '}
+              · {old.origin} · {notePositionLabel(batch.position)}
+              <br />
+              导入于 {new Date(batch.at).toLocaleString('zh-CN', { hour12: false })} ·{' '}
+            </>
+          )}
+          {!batch && ' · '}单独勾选可另存，旧项不变。
+        </small>
+      )}
+    </div>
+  )
 }
 
 export function NotePreview({
@@ -145,6 +177,7 @@ export function NotePreview({
       try {
         const result = await window.companion.run({
           op: 'checkNotes',
+          reviewHistory: true,
           person,
           source,
           notes,
@@ -214,7 +247,13 @@ export function NotePreview({
   const automatic = checks?.flatMap((c, i) => (c.blocked || c.conflict || c.duplicates ? [] : [i])) ?? []
   const selected = notes.flatMap((note, i) =>
     picked.has(i) && checks && !checks[i].blocked
-      ? [{ ...note, position: { fileNumber: rows[i].fileIndex + 1, line: rows[i].line } }]
+      ? [
+          {
+            ...note,
+            checkedAgainst: checks[i].existing,
+            position: { fileNumber: rows[i].fileIndex + 1, line: rows[i].line },
+          },
+        ]
       : [],
   )
   if (view === 'files')
@@ -259,7 +298,9 @@ export function NotePreview({
                 <input
                   type="checkbox"
                   aria-label={'选择第 ' + (i + 1) + ' 条'}
-                  aria-describedby={label + ' ' + label + '-day'}
+                  aria-describedby={
+                    label + ' ' + label + '-day' + (issue?.conflict ? ' note-conflict-' + i : '')
+                  }
                   checked={picked.has(i)}
                   disabled={busy || !issue || !!issue.blocked}
                   onChange={(e) => toggle(i, e.target.checked)}
@@ -293,7 +334,7 @@ export function NotePreview({
               )}
               {comparing && item.text !== item.original && <small>原文 · {item.original}</small>}
               {issue?.blocked && <small>{issue.blocked} · 将跳过</small>}
-              {issue?.conflict && <small className="note-conflict">可能冲突 · {issue.conflict}</small>}
+              {issue?.conflict && <NoteConflict issue={issue} id={'note-conflict-' + i} />}
               {peers && (
                 <div className="row spread note-match">
                   <small>

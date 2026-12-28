@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { indexNotes } from '../shared/note-index'
 import { maxNotes, type NoteCheck, type NoteSource } from '../shared/notes'
-import { NotePreview, NoteFiles, type PreviewProps, type AppendProps } from './NotePreview'
+import { NotePreview, NoteFiles, NoteConflict, type PreviewProps, type AppendProps } from './NotePreview'
 
 type Props = PreviewProps & AppendProps & { count: number }
 type Rows = Props['data']['notes']
@@ -69,6 +69,7 @@ export function NoteSegments(props: Props) {
         })
         const r = await window.companion.run({
           op: 'checkNotes',
+          reviewHistory: true,
           person,
           source,
           notes,
@@ -332,7 +333,14 @@ export function NoteSegments(props: Props) {
                 <input
                   type="checkbox"
                   aria-label={'选择第 ' + (i + 1) + ' 条'}
-                  aria-describedby={'body-' + i + ' meta-' + i + (multiple ? ' file-' + i : '')}
+                  aria-describedby={
+                    'body-' +
+                    i +
+                    ' meta-' +
+                    i +
+                    (multiple ? ' file-' + i : '') +
+                    (issue?.conflict ? ' note-conflict-' + i : '')
+                  }
                   disabled={busy || !issue || !!issue.blocked}
                   checked={selected.has(i)}
                   onChange={() => toggle(i)}
@@ -369,7 +377,7 @@ export function NoteSegments(props: Props) {
                 </div>
               )}
               {issue?.blocked && <small>{issue.blocked} · 将跳过</small>}
-              {issue?.conflict && <small className="note-conflict">可能冲突 · {issue.conflict}</small>}
+              {issue?.conflict && <NoteConflict issue={issue} id={'note-conflict-' + i} />}
               {index.duplicates(i) && (
                 <div className="row spread note-match">
                   <small>

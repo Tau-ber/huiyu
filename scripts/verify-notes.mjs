@@ -82,6 +82,189 @@ const accept = async (n) => {
   )
 }
 
+async function verifyReimport(source) {
+  const original = ['我喜欢石榴', '周末游泳', '早起读书']
+  const revised = ['我讨厌石榴', '周末游泳', '午后散步', '早起读书']
+  const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+  async function load(rows, segmented = false) {
+    await start()
+    await click(source)
+    await upload([
+      'MEMORY.md',
+      ['# 2026-06-20', ...rows, '## 工作规则', '- 按时运行指令', '## 生活记录', '- [计划](trips.md)'].join(
+        '\n',
+      ),
+    ])
+    if (segmented) return visible(panel().locator('[aria-label="分段预览"][aria-busy="false"]'))
+    await ready()
+    assert.deepEqual(
+      await panel()
+        .locator('textarea')
+        .evaluateAll((fields) => fields.map((f) => f.value)),
+      rows,
+    )
+  }
+  async function restart() {
+    await close()
+    await app.close()
+    await launch()
+    await open()
+  }
+  async function cancel() {
+    await page.keyboard.press('Escape')
+    await panel().waitFor({ state: 'hidden' })
+  }
+  const warning = () => panel().locator('.note-warning')
+  async function inspect(status = '已停用', text = original[0]) {
+    await visible(warning())
+    const hint = await warning().innerText()
+    for (const part of [text, status, source + ' · 2026-06-20 · 本批文件 1 · 第 2 行', '导入于'])
+      assert.ok(hint.includes(part), hint)
+    assert.equal(await choose(1).isChecked(), false)
+    assert.ok(await choose(1).isEnabled())
+  }
+  const picks = () =>
+    panel()
+      .locator('.note-row input:checked')
+      .evaluateAll((els) => els.map((e) => e.getAttribute('aria-label')))
+  await launch()
+  await open()
+  await load(original)
+  await click('选择无冲突项')
+  await accept(3)
+  await click('完成')
+  const saved = (await snapshot()).memories
+  assert.deepEqual(
+    saved.map((m) => m.text),
+    original,
+  )
+  assert.ok(saved.every((m) => !m.enabled && !m.importBatch.changed))
+  await restart()
+  assert.deepEqual((await snapshot()).memories, saved)
+  await load(revised)
+  await inspect()
+  await click('选择无冲突项')
+  assert.deepEqual(await picks(), ['选择第 3 条'])
+  assert.ok((await choose(2).isDisabled()) && (await choose(4).isDisabled()))
+  if (source === 'Codex') {
+    await shot('reimport', 1100, 860)
+    await shot('narrow-reimport', 720, 550)
+  }
+  await cancel()
+  assert.deepEqual((await snapshot()).memories, saved)
+  if (source === 'Codex') {
+    await close()
+    await q('.person').nth(1).click()
+    await visible(q('.who').getByText('澄海'))
+    await open()
+    await load(revised)
+    assert.equal(await warning().count(), 0)
+    await click('选择无冲突项')
+    assert.equal((await picks()).length, 4)
+    await cancel()
+    assert.deepEqual((await snapshot()).memories, [])
+    await close()
+    await q('.person').first().click()
+    await visible(q('.who').getByText('白龙星遥'))
+    await open()
+    await load([...revised, ...Array.from({ length: 117 }, (_, i) => '散步路线 ' + i)], true)
+    await inspect()
+    await click('选本段无冲突项')
+    assert.equal((await picks()).length, 117)
+    assert.ok(!(await choose(1).isChecked()))
+    await click('清空选择')
+    await choose(1).check()
+    await click('核对已选 1 / 120')
+    await ready()
+    await inspect()
+    await shot('segment-recheck', 1100, 780)
+    await cancel()
+    assert.deepEqual((await snapshot()).memories, saved)
+  }
+  await load(revised)
+  await click('选择无冲突项')
+  await choose(1).check()
+  if (source === 'Codex') await shot('explicit', 1100, 860)
+  await accept(2)
+  await click('完成')
+  const imported = (await snapshot()).memories
+  assert.deepEqual(imported.slice(0, 3), saved)
+  assert.deepEqual(
+    imported.slice(3).map((m) => m.text),
+    [revised[0], revised[2]],
+  )
+  assert.ok(imported.every((m) => !m.enabled && !m.importBatch.changed))
+  assert.notEqual(imported[3].importBatch.id, saved[0].importBatch.id)
+  await restart()
+  assert.deepEqual((await snapshot()).memories, imported)
+  await click('下次请求')
+  const details = q('.bond details').first()
+  if (!(await details.evaluate((el) => el.open))) await details.locator('summary').click()
+  assert.doesNotMatch(await details.innerText(), /石榴|午后散步/)
+  await click('记忆')
+  await start()
+  await click('导入记录 · 2')
+  await click('跨批查找')
+  const { hits, line } = originFields()
+  await line.fill('2')
+  assert.deepEqual(await hits.locator('li div').allTextContents(), [revised[0], original[0]])
+  if (source === 'Codex') await shot('pair', 1100, 770)
+  for (const text of [original[0], revised[0]]) {
+    await hits.locator('li').filter({ hasText: text }).getByText('定位记忆').click()
+    await visible(page.getByRole('group', { name: '已定位的记忆' }).getByText(text))
+    await click('返回查找结果')
+    assert.equal(await hits.locator('li[aria-current=true] div').innerText(), text)
+  }
+  await click('完成')
+  await click('返回原列表')
+  assert.deepEqual((await snapshot()).memories, imported)
+  await mem(revised[2]).getByTitle('置顶记忆').click()
+  await visible(mem(revised[2]).getByTitle('取消置顶'))
+  const kept = (await snapshot()).memories.at(-1)
+  assert.ok(kept.pinned && kept.importBatch.changed && !kept.enabled)
+  await start()
+  await click('导入记录 · 2')
+  await panel().locator('.note-row').filter({ hasText: revised[0] }).getByText('撤销这批').click()
+  assert.deepEqual(await panel().locator('.note-removals li').allTextContents(), [revised[0]])
+  if (source === 'Codex') await shot('undo-revision', 1100, 800)
+  await click('确认撤销 1 条')
+  await visible(panel().getByText(/已撤销 1 条/))
+  await click('完成')
+  await restart()
+  assert.deepEqual((await snapshot()).memories, [...saved, kept])
+  if (source === 'Codex') {
+    await mem(original[0]).getByLabel('启用此记忆').click()
+    await visible(mem(original[0]).getByRole('checkbox', { checked: true }))
+    await load(revised)
+    await inspect('已启用')
+    await cancel()
+    await mem(original[0]).getByLabel('启用此记忆').click()
+    await visible(mem(original[0]).getByRole('checkbox', { checked: false }))
+    await mem(original[0]).getByTitle('编辑记忆').click()
+    await q('.bond-editor textarea').fill('我喜欢青梅')
+    await click('保存记忆')
+    await visible(mem('我喜欢青梅'))
+    const afterEdit = (await snapshot()).memories
+    await load(['我讨厌青梅', revised[0]])
+    await inspect('已停用 · 已改动', '我喜欢青梅')
+    await click('选择无冲突项')
+    assert.deepEqual(await picks(), ['选择第 2 条'])
+    await shot('edited-old', 1100, 800)
+    await cancel()
+    assert.deepEqual((await snapshot()).memories, afterEdit)
+    console.log('通过 · 同位置无关内容、其他角色、121 条分段复核、启用项及旧项后改按当前正文判定')
+  }
+  console.log(
+    '通过 · ' +
+      source +
+      ' 重启再导入，自动只选新增，取消零写入，明确勾选后双向追溯，未召回，撤销只删未改新项',
+  )
+  await app.close()
+  app = undefined
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir)
+}
+
 async function verifyReferenceImport() {
   const sample = '- [饮食偏好]\n- 我喜欢石榴\n\n[饮食偏好]: topic.md'
   const readPreview = async () => {
@@ -2031,6 +2214,7 @@ async function verifyRuleSections(otherMemories) {
 }
 
 try {
+  for (const source of ['Codex', 'Claude Code', 'OpenClaw']) await verifyReimport(source)
   await launch()
   const original = await snapshot()
   await open()
