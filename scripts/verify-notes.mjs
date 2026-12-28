@@ -82,6 +82,112 @@ const accept = async (n) => {
   )
 }
 
+async function verifyConflictEdits() {
+  const before = (await snapshot()).memories
+  const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+  const edit = async (i, text) => {
+    await panel()
+      .getByLabel('第 ' + i + ' 条内容')
+      .fill(text)
+    await ready()
+  }
+  const picked = async (...ids) => {
+    await ready()
+    const selected = panel().locator('.note-row input:checked')
+    assert.deepEqual(
+      await selected.evaluateAll((els) => els.map((e) => e.getAttribute('aria-label'))),
+      ids.map((id) => '选择第 ' + id + ' 条'),
+    )
+    assert.equal(await named('确认导入 ' + ids.length + ' 条').isEnabled(), ids.length > 0)
+  }
+  const cancel = async () => {
+    await page.keyboard.press('Escape')
+    await panel().waitFor({ state: 'hidden' })
+    assert.deepEqual((await snapshot()).memories, before)
+  }
+  const file = (text) => ['MEMORY.md', text]
+  await start()
+  await upload(file('我喜欢石榴\n远足'))
+  await click('选择无冲突项')
+  await picked(1, 2)
+  await edit(2, '我讨厌石榴')
+  await picked()
+  await visible(panel().getByText(/改写后发现冲突，已取消 2 条勾选/))
+  assert.equal(await panel().locator('.note-conflict').count(), 2)
+  await shot('recheck', 720, 550)
+  await choose(2).check()
+  await picked(2)
+  await accept(1)
+  await click('完成')
+  await close()
+  await app.close()
+  await launch()
+  await open()
+  const saved = (await snapshot()).memories
+  assert.deepEqual(saved.slice(0, -1), before)
+  const last = saved.at(-1)
+  assert.equal(last.text, '我讨厌石榴')
+  assert.equal(last.enabled, false)
+  assert.deepEqual(last.importBatch.position, { fileNumber: 1, line: 2 })
+  await start()
+  await click('导入记录 · 1')
+  await click('撤销这批')
+  await click('确认撤销 1 条')
+  await visible(panel().getByText(/已撤销 1 条/))
+  await click('完成')
+  assert.deepEqual((await snapshot()).memories, before)
+  console.log('通过 · 两条自动勾选后改成相反偏好，确认归零，重选、重启仅留第二行，默认停用，可撤销')
+
+  for (const n of [120, 121]) {
+    await start()
+    const filler = Array.from({ length: n - 2 }, (_, i) => '行程 ' + i)
+    await upload(file(['我喜欢石榴', ...filler, '远足'].join('\n')))
+    await choose(1).check()
+    await choose(2).check()
+    if (n === 121) await click('下一段')
+    await choose(n).check()
+    if (n === 121) await click('核对已选 3 / 120')
+    const end = n === 120 ? 120 : 3
+    await picked(1, 2, end)
+    await edit(end, '我讨厌石榴')
+    await picked(2)
+    await choose(1).check()
+    await choose(end).check()
+    await edit(2, '整理相册')
+    await picked(1, 2, end)
+    await edit(end, '我不喜欢石榴')
+    await picked(2)
+    await cancel()
+  }
+  console.log('通过 · 120 和 121 条改稿仅清除受影响勾选，明确重选后改无关行不丢选择，再改冲突项仍需核对')
+
+  await start()
+  await upload(file('远足\n读书'))
+  await click('选择无冲突项')
+  await edit(1, '我讨厌乌龙茶')
+  await picked(2)
+  await visible(panel().getByText('可能冲突 · 我喜欢乌龙茶'))
+  await choose(1).check()
+  await edit(1, '我不喜欢乌龙茶')
+  await picked(2)
+  await cancel()
+
+  await start()
+  await upload(file('我喜欢石榴\n读书'))
+  await click('选择无冲突项')
+  await upload(file('我讨厌石榴\n写字'))
+  await visible(choose(4))
+  await picked(2)
+  await visible(panel().getByText(/追加后发现冲突，已取消 1 条勾选/))
+  await choose(1).check()
+  await choose(4).check()
+  // The first conflict hint for row 1 stays the same when row 4 also conflicts.
+  await edit(4, '我不喜欢石榴')
+  await picked(2)
+  await cancel()
+  console.log('通过 · 已启用记忆、追加文件和相同首条提示下的新增冲突均要求复核，取消零写入')
+}
+
 async function verifySavedPositions() {
   const before = await snapshot()
   await start()
@@ -1110,6 +1216,7 @@ try {
   assert.equal((await snapshot()).memories.length, 1)
   await visible(q('.bond'))
   console.log('通过 · 规则文件和错误编码被拒绝，重复与冲突有提示，取消后只剩原记忆')
+  await verifyConflictEdits()
   await start()
   await upload(codex)
   await click('选择无冲突项')

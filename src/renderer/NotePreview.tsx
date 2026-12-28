@@ -35,34 +35,49 @@ function related(index: number, checks: NoteCheck[]) {
   return rows
 }
 
-function reconcile(
-  old: Choice,
-  checks: NoteCheck[],
-  previousCount: number,
-  resetConflicts: boolean,
-): Choice {
+type Review = { notes: Note[]; checks: NoteCheck[]; person: string }
+
+// Rows only grow by appending. An unchanged first warning can hide another
+// conflicting row, so compare the affected texts as well as the visible hint.
+function needsReview(i: number, next: Review, prior?: Review) {
+  const issue = next.checks[i]
+  if (!issue.conflict) return false
+  if (!prior || prior.notes[i]?.text !== next.notes[i].text || prior.checks[i]?.conflict !== issue.conflict)
+    return true
+  return issue.conflictRows?.some(
+    (j) => prior.notes[j]?.text !== next.notes[j].text || !prior.checks[i].conflictRows?.includes(j),
+  )
+}
+
+function reconcile(old: Choice, next: Review, prior?: Review): Choice {
+  const { checks } = next
+  const previousCount = prior?.notes.length ?? 0
   const picked = new Set(old.picked)
+  let conflicts = 0
   for (const i of old.picked) {
-    if (
-      checks[i].blocked ||
-      (resetConflicts && checks[i].conflict) ||
-      checks[i].duplicates?.some((j) => j >= previousCount || old.picked.has(j))
-    )
+    const issue = checks[i]
+    if (issue.blocked || issue.duplicates?.some((j) => j >= previousCount || old.picked.has(j))) {
       picked.delete(i)
-  }
-  if (!previousCount && picked.size !== old.picked.size)
-    return { picked, notice: '合并核对后，可能冲突、重复或不可用的条目已取消勾选，请复核。' }
-  if (checks.length > previousCount && previousCount > 0)
-    return {
-      picked,
-      notice:
-        picked.size === old.picked.size
-          ? '已追加笔记，请核对来源并勾选。'
-          : '追加后发现重复，已取消相关勾选，请重新核对。',
+    } else if (needsReview(i, next, prior)) {
+      picked.delete(i)
+      conflicts++
     }
-  return picked.size === old.picked.size
-    ? old
-    : { picked, notice: '改写后部分勾选重复、冲突或不可用，已取消这些勾选，请重新核对。' }
+  }
+  const removed = old.picked.size - picked.size
+  const appended = previousCount > 0 && checks.length > previousCount
+  if (!removed) return appended ? { picked, notice: '已追加笔记，请核对来源并勾选。' } : old
+  if (!previousCount)
+    return { picked, notice: '合并核对后，可能冲突、重复或不可用的条目已取消勾选，请复核。' }
+  if (removed === conflicts) {
+    const action = appended ? '追加' : '改写'
+    return { picked, notice: `${action}后发现冲突，已取消 ${removed} 条勾选。请重新勾选要保留的条目。` }
+  }
+  return {
+    picked,
+    notice: appended
+      ? '追加后发现重复或冲突，已取消相关勾选，请重新核对。'
+      : '改写后部分勾选重复、冲突或不可用，已取消这些勾选，请重新核对。',
+  }
 }
 
 export function NotePreview({
@@ -89,17 +104,13 @@ export function NotePreview({
       }
   )) {
   const rows = data.notes
-  const segmented = !!returnToList
-  const previousRows = useRef<typeof rows | undefined>(undefined)
-  const [review, check] = useState<{ rows: typeof rows; checks: NoteCheck[] }>()
-  const checks = review?.rows === rows ? review.checks : undefined
+  const [review, check] = useState<Review>()
   const draftChoice = useState(() =>
     returnToList ? { picked: new Set(rows.keys()), notice: '' } : empty(),
   )
   const [{ picked, notice }, choose] = selection ?? draftChoice
   const [view, show] = useState<'all' | 'files' | number>('all')
   const back = useRef('')
-  const comparing = typeof view === 'number' && checks ? related(view, checks) : undefined
   const files = new Map<number, (typeof rows)[number]>()
   for (const row of rows) if (!files.has(row.fileIndex)) files.set(row.fileIndex, row)
   const mixed = new Set(rows.map((r) => r.source ?? source)).size > 1
@@ -116,7 +127,10 @@ export function NotePreview({
     [rows, source],
   )
 
+  const checks = review?.notes === notes && review.person === person ? review.checks : undefined
+  const comparing = typeof view === 'number' && checks ? related(view, checks) : undefined
   useEffect(() => {
+    if (checks) return
     let live = true
     const id = setTimeout(async () => {
       try {
@@ -127,13 +141,9 @@ export function NotePreview({
           warn(result.error || '核对失败，请重新选择。')
           return
         }
-        // A source-only change does not change facts in other files. Keep
-        // their explicit choices, including conflicts already reviewed.
-        const prior = previousRows.current
-        const resetConflicts = segmented && (!prior || rows.some((r, i) => r.text !== prior[i]?.text))
-        previousRows.current = rows
-        check({ rows, checks: current })
-        choose((old) => reconcile(old, current, prior?.length ?? 0, resetConflicts))
+        const next = { notes, checks: current, person }
+        check(next)
+        choose((old) => reconcile(old, next, review?.person === person ? review : undefined))
       } catch {
         if (live) warn('核对失败，请重新选择。')
       }
@@ -142,7 +152,7 @@ export function NotePreview({
       live = false
       clearTimeout(id)
     }
-  }, [rows, notes, source, person, warn, segmented])
+  }, [checks, review, notes, source, person, warn, choose])
 
   function change(next: typeof rows) {
     warn('')

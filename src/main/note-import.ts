@@ -107,6 +107,8 @@ export function importNotes(s: Store, c: NoteCommand) {
         ) {
           preview[index].conflict ??= other.text
           preview[other.index].conflict ??= text
+          ;(preview[index].conflictRows ??= []).push(other.index)
+          ;(preview[other.index].conflictRows ??= []).push(index)
         }
       }
       available.push({ index, keys, text, category })

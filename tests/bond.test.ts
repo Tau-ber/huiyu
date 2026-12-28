@@ -375,9 +375,24 @@ test('不可保存的行不占用改稿，重复称呼不互报冲突，保留�
     { duplicates: [0] },
   ])
   assert.deepEqual(await inspect([note('我喜欢海风'), note('我讨厌海风')]), [
-    { conflict: '我讨厌海风' },
-    { conflict: '我喜欢海风' },
+    { conflict: '我讨厌海风', conflictRows: [1] },
+    { conflict: '我喜欢海风', conflictRows: [0] },
   ])
+})
+
+test('已保存的冲突提示不遮蔽同批新增的相反偏好，返回全部直接冲突行', async (t) => {
+  const h = fixture(t)
+  const person = h.state().person
+  await h.add('我偏爱石榴')
+  const notes = ['我喜欢石榴', '我讨厌石榴', '我不喜欢石榴', '读书'].map((s) => note(s))
+  const result = await h.run({ op: 'checkNotes', person, source: 'Codex', notes })
+  assert.deepEqual(result.noteChecks, [
+    { conflict: '我讨厌石榴', conflictRows: [1, 2] },
+    { conflict: '我偏爱石榴', conflictRows: [0] },
+    { conflict: '我偏爱石榴', conflictRows: [0] },
+    {},
+  ])
+  assert.equal(h.state().memories.length, 1)
 })
 
 test('导入在事务内复查，失效或第二行写入失败时不留下半批记忆', async (t) => {

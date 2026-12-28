@@ -16,7 +16,13 @@ export type Note = {
   position?: NotePosition
 }
 // Direct matches only. A revised line may match one row by original and another by edit.
-export type NoteCheck = { blocked?: string; conflict?: string; duplicates?: number[] }
+export type NoteCheck = {
+  blocked?: string
+  conflict?: string
+  // The first hint may refer to a saved memory. Keep all conflicting rows in this preview.
+  conflictRows?: number[]
+  duplicates?: number[]
+}
 export type NoteCommand = { person: string } & (
   | { op: 'checkNotes' | 'importNotes'; source: NoteSource; notes: Note[] }
   | { op: 'undoNotes'; batch: string }
