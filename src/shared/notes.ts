@@ -102,11 +102,25 @@ export function noteOrigin(value: unknown): value is string {
 
 const listMarker = /^(?:[-*+]|\d+[.)])\s+/
 
+// A task log can wrap its location fields onto separate lines. Match record
+// shapes, not prose mentioning a filename or the word "scope".
+function rolloutRecord(text: string) {
+  return (
+    /^\(?(?:cwd|rollout_path|updated_at|thread_id)\s*[:=]/i.test(text) ||
+    /^[^()]+\.(?:md|jsonl)`?\s*\(\s*(?:cwd|rollout_path|updated_at|thread_id)\s*[:=]/i.test(text) ||
+    /^(?:`[^`]+\.(?:md|jsonl)`|[^\s`(]+\.(?:md|jsonl))(?:\s*\(.*\))?$/i.test(text)
+  )
+}
+
 export function noteProblem(text: string) {
   if (!text.trim() || text.length > 2000) return '请填写 1 至 2000 个字符'
   if (/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(text)) return '请移除换行或控制字符'
   // A standalone file reference may have a caption. Keep prose that mentions a file.
-  if (/^`[^`]+\.(?:md|txt)`(?:\s*[:：—–-].*)?$/i.test(text.trim().replace(listMarker, '')))
+  const entry = text.trim().replace(listMarker, '')
+  if (
+    /^`[^`]+\.(?:md|txt)`(?:\s*[:：—–-].*)?$/i.test(entry) ||
+    (/^`?(?:\.[/\\])?rollout_summaries[/\\]/i.test(entry) && rolloutRecord(entry))
+  )
     return '文件索引'
   if (
     /https?:\/\/|file:\/\/|!\[|\]\(|\[\[|<[^>]+>|用户确认的长期记忆|请使用简体中文。你无法访问本机/i.test(
@@ -170,9 +184,13 @@ function sectionHeading(raw: string, next = '') {
   const title = atx ? raw.slice(atx[0].length) : raw.trim()
   const name = headingName(title)
   const rule = ruleHeading(name)
+  const taskGroup = /^task group(?:\s*[:：]|$)/i.test(name)
+  const rollouts = /^rollout_summary_files$/i.test(name)
   if (
     !atx &&
     !rule &&
+    !taskGroup &&
+    !rollouts &&
     !/^(?:\d{4}-\d\d-\d\d|索引|目录|(?:用户|个人|长期|工作)?偏好|喜好|兴趣爱好|(?:生活|日常|个人)记录|用户事实|日记|笔记|记忆)$/.test(
       name,
     ) &&
@@ -180,7 +198,14 @@ function sectionHeading(raw: string, next = '') {
   )
     return
   const level = atx ? atx[1].length : next.trimStart()[0] === '=' ? 1 : 2
-  return { level, rule, day: title.match(/^(\d{4}-\d\d-\d\d)\b/)?.[1], underlined: !atx }
+  return {
+    level,
+    rule,
+    taskGroup,
+    rollouts,
+    day: title.match(/^(\d{4}-\d\d-\d\d)\b/)?.[1],
+    underlined: !atx,
+  }
 }
 
 function referenceKey(label: string) {
@@ -240,6 +265,8 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
     const first = notes.length
     const definitions = new Set<string>()
     let ruleLevel = 0
+    let groupHeader = false
+    let rolloutList = false
     let fence = '',
       comment = false
     for (let index = start; index < lines.length; index++) {
@@ -259,6 +286,9 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
         while (dates.at(-1)!.level >= level) dates.pop()
         // Keep the outermost rule level even when a child is another rule or a date.
         if (!ruleLevel || level <= ruleLevel) ruleLevel = rule ? level : 0
+        // The next heading starts a new body, even within the same task group.
+        groupHeader = heading.taskGroup
+        rolloutList = heading.rollouts
         if (day && validDay(day)) dates.push({ level, day })
       }
       if (comment || line.includes('<!--')) {
@@ -281,6 +311,8 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
       }
       const text = line.replace(listMarker, '').trim()
       if (
+        (groupHeader && /^scope\s*[:：]/i.test(text)) ||
+        (rolloutList && rolloutRecord(text)) ||
         /^(?:[>|#@]|[-*_]{3,}$|={3,}$|\[[^\]]*\](?::|\[)|[$%]\s|(?:user|tool)\s*:)/i.test(text) ||
         /^(?: {4}|\t)/.test(raw) ||
         noteProblem(text)

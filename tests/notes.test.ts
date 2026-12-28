@@ -356,6 +356,105 @@ test('普通分隔线不吞正文、不结束规则，列表、注释、代码�
   )
 })
 
+test('结构笔记按文件和标题过滤，只有正文参与预览，保留真实序号、日期和行号', () => {
+  const name = 'MEMORY.md'
+  const index = [
+    '# Task Group: demo',
+    'scope: demo',
+    '### rollout_summary_files',
+    '- rollout_summaries/demo.md (cwd=/demo)',
+  ].join('\n')
+  const mixed = [
+    index,
+    '- `demo first.md` (cwd=/demo, updated_at=demo)',
+    '  rollout_path=/demo/run.jsonl',
+    '  thread_id=demo',
+    '## 工作规则',
+    '不要填入',
+    '## 2026-06-18',
+    '我用 demo.md 记日记',
+    'rollout_summaries/demo.md 是我常用的例子',
+  ].join('\n')
+  for (const source of sources) {
+    const blank = parseNotes(source, [{ name, body: index }])
+    assert.deepEqual(blank, { notes: [], skipped: 2, ruleLines: 0 })
+    const { notes, skipped, ruleLines } = parseNotes(source, [
+      { name, body: index },
+      { name, body: '我喜欢石榴' },
+      { name, body: mixed.replaceAll('\n', '\r\n') },
+    ])
+    assert.deepEqual(
+      notes.map((n) => [n.text, n.fileIndex, n.line, n.day, n.source]),
+      [
+        ['我喜欢石榴', 1, 1, '', source],
+        ['我用 demo.md 记日记', 2, 11, '2026-06-18', source],
+        ['rollout_summaries/demo.md 是我常用的例子', 2, 12, '2026-06-18', source],
+      ],
+    )
+    assert.equal(skipped, 7)
+    assert.equal(ruleLines, 1)
+  }
+})
+
+test('任务字段只在所属正文生效，注释和围栏不能切换状态，下一标题和同名文件重置', () => {
+  const name = 'MEMORY.md'
+  const body = [
+    'Task Group: demo',
+    '===',
+    '<!--',
+    '# 用户偏好',
+    '-->',
+    '~~~',
+    '## 笔记',
+    '~~~',
+    'Scope：demo',
+    '我在学习 scope: 的写法',
+    '## 用户偏好',
+    'scope: 单词卡',
+    'rollout_summary_files',
+    '---',
+    '1. demo.jsonl',
+    '2. `demo.md` (cwd=/demo)',
+    '- /demo/some report.md (cwd=/demo,',
+    '  updated_at=demo)',
+    '我在用 demo.md',
+    '### rollout_summary_files 的用法',
+    'cwd: 单词卡',
+    '# Task Group: next',
+    'scope: next',
+  ].join('\n')
+  const result = parseNotes('Codex', [
+    { name, body },
+    { name, body: 'scope: 另一份单词卡' },
+  ])
+  assert.deepEqual(
+    result.notes.map((n) => n.text),
+    ['我在学习 scope: 的写法', 'scope: 单词卡', '我在用 demo.md', 'cwd: 单词卡', 'scope: 另一份单词卡'],
+  )
+  assert.equal(result.skipped, 6)
+  assert.equal(result.ruleLines, 0)
+})
+
+test('不按关键词排除提到文件的句子，历史清单不挤占分段预览', () => {
+  const file = 'rollout_summaries/demo.md'
+  for (const text of [file, '- `' + file + '` (cwd=/demo)', '1. ./' + file, 'rollout_summaries\\demo.md'])
+    assert.equal(noteProblem(text), '文件索引')
+  for (const text of [file + ' 是示例', '我喜欢 ' + file, '我在了解 rollout_summary_files', 'scope: 单词'])
+    assert.equal(noteProblem(text), undefined)
+  const body = [
+    '### rollout_summary_files',
+    ...Array.from({ length: 121 }, (_, i) => '- demo-' + i + '.md (cwd=/demo)'),
+    '## 记忆',
+    '我喜欢石榴',
+  ].join('\n')
+  const result = parseNotes('Codex', [{ name: 'MEMORY.md', body }])
+  assert.deepEqual(
+    result.notes.map((n) => [n.text, n.line]),
+    [['我喜欢石榴', 124]],
+  )
+  assert.equal(result.skipped, 121)
+})
+
 test('反引号文件索引只匹配独立条目，保留句子里的文件名和其他行内代码', () => {
   const keep = [
     '我用 `topic.md` 记日记',

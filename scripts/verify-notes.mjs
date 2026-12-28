@@ -82,6 +82,145 @@ const accept = async (n) => {
   )
 }
 
+async function verifyTaskNotes(source) {
+  const index = [
+    '# Task Group: demo',
+    'scope: demo',
+    '### rollout_summary_files',
+    '- rollout_summaries/demo.md (cwd=/demo)',
+  ].join('\n')
+  const fact = '我喜欢石榴'
+  const topic = source === 'OpenClaw' ? '2026-06-18.md' : 'topic.md'
+  const origin = source === 'OpenClaw' ? source + ' · 2026-06-18' : source
+  const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+  const values = () =>
+    panel()
+      .locator('textarea')
+      .evaluateAll((fields) => fields.map((f) => f.value))
+  async function load() {
+    await start()
+    await click(source)
+    await upload(['MEMORY.md', index], [topic, fact])
+    await ready()
+    assert.deepEqual(await values(), [fact])
+    assert.deepEqual(await panel().locator('.note-location').allTextContents(), [
+      '第 1 条 · ' + source + ' · 文件 2 · 第 1 行',
+    ])
+    assert.equal(await choose(1).isChecked(), false)
+  }
+  async function restart() {
+    await close()
+    await app.close()
+    await launch()
+    await open()
+  }
+  async function request(included) {
+    await click('下次请求')
+    const details = q('.bond details').first()
+    if (!(await details.evaluate((el) => el.open))) await details.locator('summary').click()
+    const body = await details.innerText()
+    assert.equal(body.includes(fact), included)
+    assert.doesNotMatch(body, /scope: demo|rollout_|cwd=|演示规则/)
+    await click('记忆')
+  }
+  await launch()
+  await open()
+  await load()
+  await click('选择无冲突项')
+  assert.equal(await panel().locator('.note-row input:checked').count(), 1)
+  if (source === 'Codex') {
+    await shot('task-preview', 1100, 860)
+    await shot('task-narrow', 720, 550)
+  }
+  await page.keyboard.press('Escape')
+  await panel().waitFor({ state: 'hidden' })
+  assert.deepEqual((await snapshot()).memories, [])
+  await load()
+  await choose(1).check()
+  await accept(1)
+  await click('完成')
+  const saved = (await snapshot()).memories
+  assert.deepEqual(
+    saved.map((m) => [m.text, m.origin, m.enabled, m.importBatch.changed, m.importBatch.position]),
+    [[fact, origin, false, false, { fileNumber: 2, line: 1 }]],
+  )
+  await restart()
+  assert.deepEqual((await snapshot()).memories, saved)
+  await request(false)
+  await start()
+  await click('导入记录 · 1')
+  await click('查看来源')
+  assert.deepEqual(await panel().locator('.note-origins small').allTextContents(), [
+    origin + ' · 本批文件 2 · 第 1 行',
+  ])
+  if (source === 'Codex') await shot('task-source')
+  await click('收起来源')
+  await click('撤销这批')
+  assert.deepEqual(await panel().locator('.note-removals li').allTextContents(), [fact])
+  await click('确认撤销 1 条')
+  await visible(panel().getByText(/已撤销 1 条/))
+  await click('完成')
+  await restart()
+  assert.deepEqual((await snapshot()).memories, [])
+  console.log(
+    '通过 · ' +
+      source +
+      ' 任务范围和运行清单不入选，取消不写，手选重启后只留文件 2 第 1 行，默认停用，撤销重启回空',
+  )
+  if (source === 'Codex') {
+    const prose = '我用 demo.md 记日记'
+    await start()
+    await click(source)
+    await upload(
+      ['MEMORY.md', index + '\n## 工作规则\n演示规则\n## 用户偏好\n' + prose],
+      ['MEMORY.md', fact],
+    )
+    await ready()
+    assert.deepEqual(await values(), [prose, fact])
+    await click('选择无冲突项')
+    await shot('task-mixed', 1100, 850)
+    await accept(2)
+    await click('完成')
+    const batch = (await snapshot()).memories
+    assert.deepEqual(
+      batch.map((m) => [m.text, m.enabled, m.importBatch.position]),
+      [
+        [prose, false, { fileNumber: 1, line: 8 }],
+        [fact, false, { fileNumber: 2, line: 1 }],
+      ],
+    )
+    await mem(fact).getByLabel('启用此记忆').click()
+    await visible(mem(fact).getByRole('checkbox', { checked: true }))
+    await request(true)
+    const kept = (await snapshot()).memories.find((m) => m.text === fact)
+    assert.ok(kept.enabled && kept.importBatch.changed)
+    await start()
+    await click('导入记录 · 1')
+    await click('撤销这批')
+    assert.deepEqual(await panel().locator('.note-removals li').allTextContents(), [prose])
+    await shot('task-protect')
+    await click('确认撤销 1 条')
+    await visible(panel().getByText(/已撤销 1 条/))
+    await click('完成')
+    await restart()
+    assert.deepEqual((await snapshot()).memories, [kept])
+    await request(true)
+    await close()
+    await q('.person').nth(1).click()
+    await visible(q('.who').getByText('澄海'))
+    await open()
+    assert.deepEqual((await snapshot()).memories, [])
+    await request(false)
+    console.log(
+      '通过 · 同名笔记保留下一节的文件名正文，原行 8 和 1 不变，撤销保留已启用项，重启及切换角色核对请求预览',
+    )
+  }
+  await app.close()
+  app = undefined
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir)
+}
+
 async function verifyReimport(source) {
   const original = ['我喜欢石榴', '周末游泳', '早起读书']
   const revised = ['我讨厌石榴', '周末游泳', '午后散步', '早起读书']
@@ -2214,6 +2353,7 @@ async function verifyRuleSections(otherMemories) {
 }
 
 try {
+  for (const source of ['Codex', 'Claude Code', 'OpenClaw']) await verifyTaskNotes(source)
   for (const source of ['Codex', 'Claude Code', 'OpenClaw']) await verifyReimport(source)
   await launch()
   const original = await snapshot()

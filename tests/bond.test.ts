@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { type BondSettings, defaultSettings, recall, stageFor, validateSettings } from '../src/shared/bond'
 import { context, type Command } from '../src/shared/api'
+import { parseNotes } from '../src/shared/notes'
 import { Engine } from '../src/main/engine'
 import { Store } from '../src/main/store'
 import { Vault } from '../src/main/vault'
@@ -387,7 +388,13 @@ test('原文或改稿为文件索引时复核和确认均拒绝，混合提交�
   const cmd = { person: h.state().person, source: 'Codex' as const }
   const index = '  - `topic.md` — 主题条目  '
   const fact = note('我用 `topic.md` 记日记')
-  for (const invalid of [note('改成正文', index), note(index, '原始正文')]) {
+  const record = '- rollout_summaries/demo.md (cwd=/demo)'
+  for (const invalid of [
+    note('改成正文', index),
+    note(index, '原始正文'),
+    note('改成正文', record),
+    note(record, '原始正文'),
+  ]) {
     const notes = [fact, invalid]
     const result = await h.run({ ...cmd, op: 'checkNotes', notes })
     assert.deepEqual(result.noteChecks, [{}, { blocked: '文件索引' }])
@@ -677,14 +684,34 @@ test('隔离 HTTP 服务核对导入项停用、显式启用、暂停、会话�
     form: { name: 'mock', model: 'mock-chat', baseUrl: 'http://127.0.0.1:' + addr.port + '/v1' },
   })
   await run({ op: 'limit', limit: 0 })
+  const { notes } = parseNotes('Codex', [
+    {
+      name: 'MEMORY.md',
+      body: '# Task Group: demo\nscope: demo\n### rollout_summary_files\n- rollout_summaries/demo.md (cwd=/demo)',
+    },
+    { name: 'topic-2026-06-18.md', body: '我喜欢桔梗' },
+  ])
+  assert.deepEqual(
+    notes.map((n) => n.text),
+    ['我喜欢桔梗'],
+  )
   await run({
     op: 'importNotes',
     source: 'Codex',
     person,
-    notes: [{ ...note('我喜欢桔梗'), position: { fileNumber: 17, line: 519732 } }, note('我喜欢紫藤')],
+    notes: [
+      ...notes.map(({ text, original, day, fileIndex, line }) => ({
+        text,
+        original,
+        day,
+        position: { fileNumber: fileIndex + 1, line },
+      })),
+      { ...note('我喜欢紫藤'), position: { fileNumber: 17, line: 519732 } },
+    ],
   })
   const original = state().memories[0]
-  assert.equal(original.importBatch?.position?.line, 519732)
+  assert.deepEqual(original.importBatch?.position, { fileNumber: 2, line: 1 })
+  assert.equal(state().memories[1].importBatch?.position?.line, 519732)
   async function verify(included: boolean) {
     const { service, room } = state()
     const cmd = { op: 'send', service, room, text: '你好', inspect: true } as const
@@ -701,7 +728,7 @@ test('隔离 HTTP 服务核对导入项停用、显式启用、暂停、会话�
     if (included) assert.match(sent[0].content, /导入资料.*"我喜欢桔梗"/)
     assert.doesNotMatch(
       JSON.stringify(requests.at(-1)),
-      /Codex|2026-06-18|紫藤|importBatch|fileNumber|519732/,
+      /Codex|2026-06-18|紫藤|importBatch|fileNumber|519732|scope: demo|rollout_|cwd=|topic-/,
     )
   }
   await verify(false)
