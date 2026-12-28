@@ -103,7 +103,12 @@ export class Engine {
   }
   async run(c: Command): Promise<Result> {
     try {
-      if (c.op === 'checkNotes' || c.op === 'importNotes' || c.op === 'undoNotes') {
+      if (
+        c.op === 'checkNotes' ||
+        c.op === 'importNotes' ||
+        c.op === 'undoNotes' ||
+        c.op === 'undoNoteSelection'
+      ) {
         const result = importNotes(this.store, c)
         return { state: this.state(), ...result }
       }

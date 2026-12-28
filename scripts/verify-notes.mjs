@@ -82,6 +82,73 @@ const accept = async (n) => {
   )
 }
 
+async function verifySelectedUndo() {
+  const restart = async () => {
+    await close()
+    await app.close()
+    await launch()
+    await open()
+  }
+  const pick = async () => {
+    await start()
+    await click('导入记录 · 2')
+    const first = panel().locator('.note-row').filter({ hasText: '可撤销 3 条' })
+    await first.getByText('按条撤销').click()
+    await visible(named('核对所选 0 条'))
+    assert.ok(await named('核对所选 0 条').isDisabled())
+    const items = panel().getByRole('checkbox')
+    assert.equal(await items.count(), 4)
+    assert.ok(await items.nth(2).isDisabled())
+    assert.match(await panel().locator('.note-undo label').nth(2).innerText(), /已置顶.*已改动/)
+    for (const i of [0, 3]) await items.nth(i).check()
+    await click('核对所选 2 条')
+    const list = panel().getByRole('group', { name: '将撤销的所选记忆' })
+    assert.deepEqual(
+      await list.locator('small').allTextContents(),
+      [1, 4].map((i) => 'Codex · 本批文件 1 · 第 ' + i + ' 行 · 已停用'),
+    )
+    assert.doesNotMatch(await list.innerText(), /青梅|留声机|看展/)
+    await shot('select-undo', 720, 550)
+  }
+  await launch()
+  await open()
+  for (const rows of [['旧说明', '青梅', '留声机', '旧目录'], ['看展']]) {
+    await start()
+    await click('Codex')
+    await upload(['topic.md', rows.join('\n')])
+    await visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+    await click('选择无冲突项')
+    await accept(rows.length)
+    await click('完成')
+  }
+  await mem('留声机').getByTitle('置顶记忆').click()
+  await visible(mem('留声机').getByTitle('取消置顶'))
+  const before = (await snapshot()).memories
+  await pick()
+  await click('返回选择')
+  assert.equal(await panel().getByRole('checkbox', { checked: true }).count(), 2)
+  await page.keyboard.press('Escape')
+  await click('完成')
+  await restart()
+  assert.deepEqual((await snapshot()).memories, before)
+  await pick()
+  await click('取消撤销')
+  await click('完成')
+  assert.deepEqual((await snapshot()).memories, before)
+  await pick()
+  await click('确认撤销所选 2 条')
+  await visible(panel().getByText('已撤销所选 2 条', { exact: false }))
+  await click('完成')
+  await restart()
+  assert.deepEqual((await snapshot()).memories, [before[1], before[2], before[4]])
+  assert.deepEqual(errors, [])
+  await app.close()
+  app = undefined
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir)
+  console.log('通过 · 按条撤销默认空选、核对位置、返回与取消不写入，重启保留未选、置顶和后批同位置项')
+}
+
 async function verifyProfileSummary() {
   const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
   const restart = async () => {
@@ -3011,6 +3078,7 @@ async function verifyRuleSections(otherMemories) {
 }
 
 try {
+  await verifySelectedUndo()
   await verifyProfileSummary()
   await verifyFeedbackNotes()
   await verifyFilteredConflicts()

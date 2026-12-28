@@ -9,6 +9,7 @@ import {
   maxNotes,
   notePositionLabel,
   type Batch,
+  type NoteUndo,
   parseNotes,
   sources,
   type NoteSource,
@@ -91,6 +92,104 @@ export function NoteBatchLink({ batch, current, onLocate }: Locate & { batch: Ba
 
 type ImportProps = Locate & { resume?: OriginTarget; close: () => void }
 
+function PickUndo({
+  batch,
+  busy,
+  cancel,
+  submit,
+}: {
+  batch: string
+  busy: boolean
+  cancel: () => void
+  submit: (action: NoteUndo) => void
+}) {
+  const { s } = useApp()
+  // Keep the reviewed list stable. The main process rechecks every ID at commit.
+  const [rows] = useState(() => s.memories.filter((m) => m.importBatch?.id === batch))
+  const [picked, setPicked] = useState<string[]>([])
+  const [review, setReview] = useState(false)
+  const selected = rows.filter((m) => picked.includes(m.id))
+  const at = rows[0]?.importBatch?.at
+  return (
+    <>
+      <div className="row spread">
+        <strong>{review ? '核对将撤销的记忆' : '按条撤销'}</strong>
+        <small>
+          {at && new Date(at).toLocaleString('zh-CN', { hour12: false })} · 本批 {rows.length} 条
+        </small>
+      </div>
+      <small>
+        {review
+          ? `仅移除下列 ${selected.length} 条，保留本批其他 ${rows.length - selected.length} 条。撤销后可以重新导入。`
+          : '只勾选要移除的记忆。改动过的条目受保护，可返回「查看来源」定位处理。'}
+      </small>
+      <div
+        className="note-scroll note-undo"
+        key={review ? 'review' : 'pick'}
+        role="group"
+        aria-label={review ? '将撤销的所选记忆' : '选择要撤销的记忆'}
+      >
+        {(review ? selected : rows).map((m) => {
+          const info = m.importBatch!
+          const protectedRow = info.changed || m.enabled || m.pinned
+          const description = (
+            <span>
+              <small>
+                {m.origin} · {notePositionLabel(info.position)} · {m.enabled ? '已启用' : '已停用'}
+                {m.pinned && ' · 已置顶'}
+                {info.changed && ' · 已改动'}
+              </small>
+              {m.text}
+            </span>
+          )
+          return review ? (
+            <div key={m.id}>{description}</div>
+          ) : (
+            <label key={m.id}>
+              <input
+                type="checkbox"
+                checked={picked.includes(m.id)}
+                disabled={busy || protectedRow}
+                onChange={() =>
+                  setPicked((old) =>
+                    old.includes(m.id) ? old.filter((id) => id !== m.id) : [...old, m.id],
+                  )
+                }
+              />
+              {description}
+              {protectedRow && <small>保留</small>}
+            </label>
+          )
+        })}
+      </div>
+      <div className="row spread">
+        <button disabled={busy} onClick={cancel}>
+          取消撤销
+        </button>
+        {review ? (
+          <>
+            <button
+              className="outline"
+              disabled={busy}
+              // Don't place a destructive action under the previous step's button.
+              onClick={() => submit({ op: 'undoNoteSelection', batch, ids: selected.map((m) => m.id) })}
+            >
+              确认撤销所选 {selected.length} 条
+            </button>
+            <button disabled={busy} onClick={() => setReview(false)}>
+              返回选择
+            </button>
+          </>
+        ) : (
+          <button className="primary" disabled={busy || !picked.length} onClick={() => setReview(true)}>
+            核对所选 {picked.length} 条
+          </button>
+        )}
+      </div>
+    </>
+  )
+}
+
 export function NoteImport(props: ImportProps) {
   return createPortal(<NoteDialog {...props} />, document.body)
 }
@@ -112,6 +211,7 @@ function NoteDialog({ close, onLocate, resume }: ImportProps) {
   const [message, report] = useState('')
   const [busy, work] = useState(false)
   const [undo, ask] = useState('')
+  const [partial, pickBatch] = useState('')
   const [expanded, expand] = useState('')
   const [history, showHistory] = useState(!!resume)
   const [lookup, setLookup] = useState(!!resume?.query)
@@ -142,6 +242,7 @@ function NoteDialog({ close, onLocate, resume }: ImportProps) {
     return Array.from(rows).reverse()
   }, [s.memories])
   function clearFeedback() {
+    pickBatch('')
     setLookup(false)
     expand('')
     warn('')
@@ -247,7 +348,7 @@ function NoteDialog({ close, onLocate, resume }: ImportProps) {
         requestAnimationFrame(() => (picker.current ?? document.getElementById('note-origins'))?.focus())
     }
   }
-  async function submit(action: Submission | { batch: string }) {
+  async function submit(action: Submission | NoteUndo) {
     if (lock.current || busy) return
     if ('notes' in action && (!data || !action.notes.length)) return
     lock.current = true
@@ -256,7 +357,7 @@ function NoteDialog({ close, onLocate, resume }: ImportProps) {
       // Only the selected rows cross IPC. The working draft stays in this dialog.
       const r = await run(
         'batch' in action
-          ? { op: 'undoNotes', person, batch: action.batch }
+          ? { ...action, person }
           : {
               op: 'importNotes',
               reviewHistory: true,
@@ -297,7 +398,8 @@ function NoteDialog({ close, onLocate, resume }: ImportProps) {
       title="导入记忆笔记"
       close={() => {
         if (busy) return
-        if (lookup) setLookup(false)
+        if (partial) clearFeedback()
+        else if (lookup) setLookup(false)
         else close()
       }}
       stepBackOnEscape
@@ -329,12 +431,12 @@ function NoteDialog({ close, onLocate, resume }: ImportProps) {
               .join(' · ')}
           </small>
         )}
-        {history && batches.length > 0 && (
+        {history && !partial && batches.length > 0 && (
           <button disabled={busy || !!undo} onClick={() => setLookup(!lookup)}>
             {lookup ? '返回批次' : '跨批查找'}
           </button>
         )}
-        {!lookup && (!data || history) && (
+        {!partial && !lookup && (!data || history) && (
           <button
             disabled={busy}
             onClick={() => {
@@ -357,7 +459,9 @@ function NoteDialog({ close, onLocate, resume }: ImportProps) {
           {problem}
         </div>
       )}
-      {lookup ? (
+      {partial ? (
+        <PickUndo batch={partial} busy={busy} cancel={clearFeedback} submit={submit} />
+      ) : lookup ? (
         <div className="note-scroll note-lookup">
           {guard}
           <OriginSearch initial={resume?.query} current={resume?.id} {...actions} />
@@ -386,6 +490,17 @@ function NoteDialog({ close, onLocate, resume }: ImportProps) {
                     onClick={() => expand(expanded === id ? '' : id)}
                   >
                     {expanded === id ? '收起来源' : '查看来源'}
+                  </button>
+                )}
+                {!data && !undo && b.available > 0 && (
+                  <button
+                    disabled={busy}
+                    onClick={() => {
+                      clearFeedback()
+                      pickBatch(id)
+                    }}
+                  >
+                    按条撤销
                   </button>
                 )}
                 {id !== undo && b.available > 0 && (
@@ -420,7 +535,11 @@ function NoteDialog({ close, onLocate, resume }: ImportProps) {
                     <button disabled={busy} onClick={() => ask('')}>
                       返回
                     </button>
-                    <button className="outline" disabled={busy} onClick={() => submit({ batch: id })}>
+                    <button
+                      className="outline"
+                      disabled={busy}
+                      onClick={() => submit({ op: 'undoNotes', batch: id })}
+                    >
                       确认撤销 {b.available} 条
                     </button>
                   </div>
@@ -487,7 +606,7 @@ function NoteDialog({ close, onLocate, resume }: ImportProps) {
           </small>
         </>
       )}
-      {(!data || history) && (
+      {!partial && (!data || history) && (
         <div className="row end">
           {history && data && <small className="grow">关闭或另选文件会清空未保存的内容。</small>}
           <button className="outline" disabled={busy} onClick={close}>

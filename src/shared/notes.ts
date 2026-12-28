@@ -38,6 +38,9 @@ export type NoteCheck = {
   conflictRows?: number[]
   duplicates?: number[]
 }
+export type NoteUndo =
+  | { op: 'undoNotes'; batch: string }
+  | { op: 'undoNoteSelection'; batch: string; ids: string[] }
 export type NoteCommand = { person: string } & (
   | {
       op: 'checkNotes' | 'importNotes'
@@ -46,7 +49,7 @@ export type NoteCommand = { person: string } & (
       priorBatches?: string[]
       reviewHistory?: boolean
     }
-  | { op: 'undoNotes'; batch: string }
+  | NoteUndo
 )
 export type Batch = { id: string; at: number; changed: boolean; position?: NotePosition }
 export type NoteTarget = { person: string; batch: string; id: string }

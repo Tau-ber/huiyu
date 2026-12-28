@@ -218,6 +218,33 @@ dialog[aria-label='导入记忆笔记'] .note-scroll {
   color: var(--green);
   margin-bottom: 3px;
 }
+.note-undo > label,
+.note-undo > div {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 12px;
+  padding: 12px;
+  border-bottom: 1px solid var(--line);
+  font-size: 14px;
+  color: inherit;
+}
+.note-undo span {
+  flex: 1;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.note-undo span small {
+  display: block;
+  margin-bottom: 4px;
+}
+.note-undo label:has(:enabled) {
+  cursor: pointer;
+}
+.note-undo label:has(:checked) {
+  background: var(--mist);
+  color: var(--green);
+}
 .note-removals {
   max-height: 135px;
   overflow: auto;

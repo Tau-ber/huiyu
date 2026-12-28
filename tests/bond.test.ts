@@ -291,6 +291,87 @@ test('真实本机 HTTP 请求与选择性召回预览一致；切换服务开�
 })
 
 const note = (text: string, original = text) => ({ text, original, day: '2026-06-18' })
+
+test('按条撤销严格限定本角色和批次，任一项过期或受保护都不部分移除', async (t) => {
+  const h = fixture(t)
+  const { run, state } = h
+  const person = state().person
+  const add = (...texts: string[]) =>
+    run({
+      op: 'importNotes',
+      person,
+      source: 'Codex',
+      notes: texts.map((text, i) => ({
+        ...note(text, text === '改稿' ? '原文' : text),
+        position: { fileNumber: 1, line: i + 1 },
+      })),
+    })
+  const batch = (await add('改稿', '已删', '启停', '置顶', '改回', '保留', '另一项')).importedBatch!
+  await add('后批同位置')
+  const [a, b, c, d, e, f, g, later] = state().memories
+  await run({ op: 'deleteMemory', id: b.id })
+  for (const enabled of [true, false]) await run({ op: 'memory', person, ...c, enabled })
+  await run({ op: 'memory', person, ...d, pinned: true })
+  for (const text of ['临时', '改回']) await run({ op: 'memory', person, ...e, text })
+  const command = { op: 'undoNoteSelection' as const, person, batch, ids: [a.id, g.id] }
+  const tables = () =>
+    ['memories', 'memory_meta', 'note_imports', 'note_positions', 'bond_ignored'].map((name) =>
+      h.store.all('SELECT * FROM ' + name + ' ORDER BY rowid'),
+    )
+  const before = tables()
+  const reject = async (bad: unknown) => {
+    assert.ok((await h.engine.run(bad as Command)).error)
+    assert.deepEqual(tables(), before)
+  }
+  for (const id of [b.id, c.id, d.id, e.id, later.id, a.id, 'x', null])
+    await reject({ ...command, ids: [a.id, id] })
+  for (const ids of [undefined, null, [], Array(2), a.id, Array(121).fill(a.id)])
+    await reject({ ...command, ids })
+  await reject({ ...command, op: 'undoNotes' })
+  await reject({ ...command, op: 'undoNotes', ids: undefined })
+  await reject({ ...command, batch: later.importBatch!.id })
+  const other = state().people[1].id
+  await run({ op: 'person', id: other })
+  await reject(command)
+  await reject({ ...command, person: other })
+  await run({ op: 'person', id: person })
+  const keep = state().memories.filter((m) => !command.ids.includes(m.id))
+  await run(command)
+  h.restart()
+  assert.deepEqual(state().memories, keep)
+  assert.ok((await h.engine.run({ ...command, ids: [f.id, a.id] })).error)
+  assert.deepEqual(state().memories, keep)
+  assert.deepEqual(h.store.all('PRAGMA foreign_key_check'), [])
+  assert.equal(h.store.all('SELECT * FROM note_positions').length, keep.length)
+  const checked = await run({
+    op: 'checkNotes',
+    person,
+    source: 'Claude Code',
+    notes: ['原文', '改稿', '已删', '保留', '后批同位置'].map((t) => note(t)),
+  })
+  assert.deepEqual(
+    checked.noteChecks?.map((x) => x.blocked),
+    [undefined, undefined, '已有候选或曾被忽略', '已经保存', '已经保存'],
+  )
+  await run({ op: 'importNotes', person, source: 'Claude Code', notes: [note('原文'), note('改稿')] })
+})
+
+test('一次按条撤销 120 条且不写入忽略列表', async (t) => {
+  const h = fixture(t)
+  const person = h.state().person
+  const { importedBatch } = await h.run({
+    op: 'importNotes',
+    person,
+    source: 'OpenClaw',
+    notes: Array.from({ length: 120 }, (_, i) => note('合成条目 ' + i)),
+  })
+  const ids = h.state().memories.map((m) => m.id)
+  const result = await h.run({ op: 'undoNoteSelection', person, batch: importedBatch!, ids })
+  assert.match(result.message!, /已撤销所选 120 条/)
+  assert.deepEqual(h.state().memories, [])
+  for (const name of ['memory_meta', 'note_imports', 'note_positions', 'bond_ignored'])
+    assert.deepEqual(h.store.all('SELECT * FROM ' + name), [])
+})
 test('续批只额外核对本窗口前批的喜好与称呼，不启用记忆，撤销后按现存内容核对', async (t) => {
   const h = fixture(t)
   const cmd = { person: h.state().person, source: 'Codex' as const }

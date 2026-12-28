@@ -20,7 +20,31 @@ import { check, type Store } from './store'
 export function importNotes(s: Store, c: NoteCommand) {
   const { person } = s.profile
   check(c.person === person, '角色已切换，请重新选择笔记。')
+  if (c.op === 'undoNoteSelection') {
+    const { batch, ids } = c
+    check(typeof batch === 'string' && batch.length === 36)
+    check(Array.isArray(ids) && ids.length > 0 && ids.length <= maxNotes, '请先选择本批要撤销的记忆。')
+    for (const id of ids) check(typeof id === 'string' && id.length === 36)
+    check(new Set(ids).size === ids.length, '请勿重复选择。')
+    // Bind the exact reviewed identities. Any stale or protected row rolls back the entire selection.
+    return s.transaction(
+      () => {
+        const removed = s.run(
+          `DELETE FROM memories WHERE person=? AND enabled=0
+           AND id IN (SELECT i.id FROM note_imports i JOIN memory_meta m ON m.id=i.id
+             WHERE i.batch=? AND i.changed=0 AND m.pinned=0 AND i.id IN (${ids.map(() => '?').join(',')}))`,
+          person,
+          batch,
+          ...ids,
+        ).changes
+        check(removed === ids.length, '所选记忆已变化，未撤销任何条目。请重新核对。')
+        return { message: '已撤销所选 ' + removed + ' 条，其他记忆已保留。' }
+      },
+      { saveSettings: false },
+    )
+  }
   if (c.op === 'undoNotes') {
+    check(!('ids' in c), '请使用按条撤销。')
     const batch = c.batch
     check(typeof batch === 'string' && batch.length === 36)
     return s.transaction(
