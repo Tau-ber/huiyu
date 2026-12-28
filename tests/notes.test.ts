@@ -90,6 +90,136 @@ for (const source of sources) {
   })
 }
 
+test('三来源的下划线规则标题和反引号索引均不属于正文，保留偏好与原位置', () => {
+  const name = 'MEMORY.md'
+  const rules = '工作规则\n--------\n- 表头统一居中\n生活记录\n--------\n- 我正在学围棋'
+  const links = '## 索引\n- `topic.md` — 主题条目\n## 偏好\n- 喜欢围棋规则'
+  for (const source of sources) {
+    const { notes, ruleLines, skipped } = parseNotes(source, [
+      { name, body: rules },
+      { name, body: '- `reference.md`' },
+      { name, body: links },
+    ])
+    assert.deepEqual(
+      notes.map((n) => [n.text, n.fileIndex, n.line]),
+      [
+        ['我正在学围棋', 0, 6],
+        ['喜欢围棋规则', 2, 4],
+      ],
+    )
+    assert.equal(ruleLines, 1)
+    assert.equal(skipped, 2)
+  }
+})
+
+test('下划线标题和井号标题共用层级，子节不提前结束规则，日期回退到上级和资料栏', () => {
+  const body = [
+    '---',
+    'date: 2026-06-17',
+    '---',
+    '2026-06-18',
+    '====',
+    '  **Work Rules**：',
+    '   ----  ',
+    '仅用表格',
+    '### 子节',
+    '先写摘要',
+    '用户偏好',
+    '---',
+    '我喜欢蓝色',
+    '系统指令',
+    '===',
+    '## 生活记录',
+    '仍在规则内',
+    'Preferences',
+    '---',
+    '仍是下级',
+    '生活记录',
+    '===',
+    '我喜欢画画',
+  ].join('\r\n')
+  const { notes, ruleLines } = parseNotes('Codex', [{ name: 'MEMORY.md', body }])
+  assert.equal(ruleLines, 4)
+  assert.deepEqual(
+    notes.map((n) => [n.text, n.line, n.day]),
+    [
+      ['我喜欢蓝色', 13, '2026-06-18'],
+      ['我喜欢画画', 23, '2026-06-17'],
+    ],
+  )
+})
+
+test('短下划线和行尾注释不妨碍恢复长期偏好', () => {
+  for (const mark of ['-', '--', '=', '==']) {
+    const body = ['工作规则 <!-- 说明 -->', mark, '先写摘要', '长期偏好', mark, '我喜欢画画'].join('\n')
+    const { notes, ruleLines } = parseNotes('Codex', [{ name: 'MEMORY.md', body }])
+    assert.equal(ruleLines, 1)
+    assert.deepEqual(
+      notes.map((n) => [n.text, n.line]),
+      [['我喜欢画画', 6]],
+    )
+  }
+})
+
+test('普通分隔线不吞正文、不结束规则，列表、注释、代码里的文字不划分章节', () => {
+  const body = [
+    '我喜欢研究围棋规则',
+    '--------',
+    '每周下棋',
+    '---',
+    '- 工作规则',
+    '---',
+    '~~~',
+    '工作规则',
+    '---',
+    '~~~',
+    '<!--',
+    '工作规则',
+    '---',
+    '-->',
+    '    工作规则',
+    '---',
+    '我喜欢练字',
+    '## 工作规则',
+    '先写结论',
+    '---',
+    '仍属规则',
+    '- 生活记录',
+    '---',
+    '隐藏条款',
+    '## 偏好',
+    '我喜欢看书',
+  ].join('\n')
+  const { notes } = parseNotes('OpenClaw', [{ name: 'MEMORY.md', body }])
+  assert.deepEqual(
+    notes.map((n) => n.text),
+    ['我喜欢研究围棋规则', '每周下棋', '工作规则', '我喜欢练字', '我喜欢看书'],
+  )
+})
+
+test('反引号文件索引只匹配独立条目，保留句子里的文件名和其他行内代码', () => {
+  const keep = [
+    '我用 `topic.md` 记日记',
+    '`topic.md` 是我喜欢的文件名',
+    '`围棋` — 我的爱好',
+    '我喜欢围棋规则',
+  ]
+  const body = [
+    '## 索引',
+    '1. `./topics/主题.MD`：日记',
+    '+ `notes.txt` - 标题',
+    '`topic.md`',
+    '- [主题](topic.md)',
+    ...keep,
+  ].join('\n')
+  const { notes, skipped } = parseNotes('Claude Code', [{ name: 'MEMORY.md', body }])
+  assert.deepEqual(
+    notes.map((n) => n.text),
+    keep,
+  )
+  assert.equal(skipped, 4)
+})
+
 test('最外层规则跨过嵌套标题、围栏和注释，换文件后重置', () => {
   const body = [
     '# 2026-06-18',

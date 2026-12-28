@@ -82,6 +82,58 @@ const accept = async (n) => {
   )
 }
 
+async function verifyUnderlinedRules() {
+  const rules = ['MEMORY.md', '工作规则\n--------\n- 表头统一居中\n生活记录\n--------\n- 我正在学围棋']
+  const index = ['MEMORY.md', '## 索引\n- `topic.md` — 主题条目\n## 偏好\n- 喜欢围棋规则']
+  const positions = [
+    ['我正在学围棋', 1, 6],
+    ['喜欢围棋规则', 2, 4],
+  ]
+  for (const source of ['Codex', 'Claude Code', 'OpenClaw']) {
+    await start()
+    await click(source)
+    await upload(rules, index)
+    await visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+    await visible(panel().getByText('已排除规则章节中的 1 行', { exact: true }))
+    assert.deepEqual(
+      await panel()
+        .locator('textarea')
+        .evaluateAll((fields) => fields.map((f) => f.value)),
+      positions.map(([text]) => text),
+    )
+    await click('选择无冲突项')
+    assert.equal(await panel().locator('.note-row input:checked').count(), 2)
+    assert.deepEqual((await snapshot()).memories, [])
+    if (source === 'Codex') await shot('underline-preview')
+    await accept(2)
+    await click('完成')
+    await close()
+    await app.close()
+    await launch()
+    await open()
+    const saved = (await snapshot()).memories
+    assert.deepEqual(
+      saved.map((m) => [m.text, m.importBatch.position.fileNumber, m.importBatch.position.line]),
+      positions,
+    )
+    assert.ok(
+      saved.every((m) => !m.enabled && m.origin === source && m.importBatch.id === saved[0].importBatch.id),
+    )
+    await start()
+    await click('导入记录 · 1')
+    await click('撤销这批')
+    await click('确认撤销 2 条')
+    await visible(panel().getByText(/已撤销 2 条/))
+    await click('完成')
+    assert.deepEqual((await snapshot()).memories, [])
+    console.log(
+      '通过 · ' +
+        source +
+        ' 排除下划线规则章节与文件索引，一键选择后重启只留文件 1 第 6 行、文件 2 第 4 行，按批撤销后为空',
+    )
+  }
+}
+
 async function verifyAppendSources() {
   const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
   const segment = () => visible(panel().locator('[aria-label="分段预览"][aria-busy="false"]'))
@@ -1315,6 +1367,7 @@ try {
   await launch()
   const original = await snapshot()
   await open()
+  await verifyUnderlinedRules()
   await verifyAppendSources()
   await click('添加记忆')
   await q('.bond-editor textarea').fill('我喜欢乌龙茶')

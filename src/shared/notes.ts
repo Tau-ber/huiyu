@@ -48,9 +48,14 @@ export function noteOrigin(value: unknown): value is string {
   return !extra.length && sources.includes(source as NoteSource) && (day === undefined || validDay(day))
 }
 
+const listMarker = /^(?:[-*+]|\d+[.)])\s+/
+
 export function noteProblem(text: string) {
   if (!text.trim() || text.length > 2000) return '请填写 1 至 2000 个字符'
   if (/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(text)) return '请移除换行或控制字符'
+  // A standalone file reference may have a caption. Keep prose that mentions a file.
+  if (/^`[^`]+\.(?:md|txt)`(?:\s*[:：—–-].*)?$/i.test(text.trim().replace(listMarker, '')))
+    return '文件索引'
   if (
     /https?:\/\/|file:\/\/|!\[|\]\(|\[\[|<[^>]+>|用户确认的长期记忆|请使用简体中文。你无法访问本机/i.test(
       text,
@@ -81,9 +86,8 @@ export function acceptsNote(source: NoteSource, name: string) {
   )
 }
 
-// Match whole section names only. A hobby or preference can mention rules too.
-function ruleHeading(heading: string) {
-  const title = heading
+function headingName(heading: string) {
+  return heading
     .replace(/<!--.*?(?:-->|$)/gs, '')
     .trim()
     .replace(/[ \t]+/g, ' ')
@@ -92,6 +96,10 @@ function ruleHeading(heading: string) {
     .replace(/^(\*\*|__)(.+)\1[：:]?$/, '$2')
     .replace(/[：:]$/, '')
     .trim()
+}
+
+// Match whole section names only. A hobby or preference can mention rules too.
+function ruleHeading(title: string) {
   return (
     /^(?:工作|项目|助手|系统|行为|回复|回答|输出|格式|排版|写作)?(?:规则|指令|规范)$/.test(title) ||
     /^(?:系统提示词|表格细则|回复格式|输出格式|排版要求)$/.test(title) ||
@@ -100,6 +108,27 @@ function ruleHeading(heading: string) {
       title,
     )
   )
+}
+
+// A line of dashes can also separate two facts. Only treat a known section
+// name or date as a Setext heading, even while inside a rule section.
+function sectionHeading(raw: string, next = '') {
+  const atx = raw.match(/^ {0,3}(#{1,6})(?:[ \t]+|$)/)
+  if (!atx && (!/^ {0,3}(?:=+|-+)[ \t]*$/.test(next) || !/^ {0,3}\S/.test(raw))) return
+  const title = atx ? raw.slice(atx[0].length) : raw.trim()
+  const name = headingName(title)
+  const rule = ruleHeading(name)
+  if (
+    !atx &&
+    !rule &&
+    !/^(?:\d{4}-\d\d-\d\d|索引|目录|(?:用户|个人|长期|工作)?偏好|喜好|兴趣爱好|(?:生活|日常|个人)记录|用户事实|日记|笔记|记忆)$/.test(
+      name,
+    ) &&
+    !/^(?:index|(?:user )?preferences|facts|notes|memories|journal)$/i.test(name)
+  )
+    return
+  const level = atx ? atx[1].length : next.trimStart()[0] === '=' ? 1 : 2
+  return { level, rule, day: title.match(/^(\d{4}-\d\d-\d\d)\b/)?.[1], underlined: !atx }
 }
 
 // No Markdown rendering, path resolution, includes, or lookup outside this selection.
@@ -142,14 +171,13 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
       }
       // Close the previous section even when the new heading has no valid date.
       // A trailing HTML comment must not hide a heading or supply its date.
-      const heading = !comment && raw.match(/^ {0,3}(#{1,6})(?:[ \t]+|$)/)
+      const heading = !comment && sectionHeading(raw, lines[index + 1])
       if (heading) {
-        const level = heading[1].length
+        const { level, rule, day, underlined } = heading
+        if (underlined) index++ // Consume only the underline, retaining physical row numbers.
         while (dates.at(-1)!.level >= level) dates.pop()
-        const title = raw.slice(heading[0].length)
         // Keep the outermost rule level even when a child is another rule or a date.
-        if (!ruleLevel || level <= ruleLevel) ruleLevel = ruleHeading(title) ? level : 0
-        const day = title.match(/^(\d{4}-\d\d-\d\d)\b/)?.[1]
+        if (!ruleLevel || level <= ruleLevel) ruleLevel = rule ? level : 0
         if (day && validDay(day)) dates.push({ level, day })
       }
       if (comment || line.includes('<!--')) {
@@ -161,14 +189,14 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
         fence = code[1]
         continue
       }
-      if (line.startsWith('#')) continue
+      if (heading || line.startsWith('#')) continue
       if (ruleLevel) {
         ruleLines++
         continue
       }
-      const text = line.replace(/^(?:[-*+]|\d+[.)])\s+/, '').trim()
+      const text = line.replace(listMarker, '').trim()
       if (
-        /^(?:[>|#@]|[-*_]{3,}$|\[[^\]]*\](?::|\[)|[$%]\s|(?:user|tool)\s*:)/i.test(text) ||
+        /^(?:[>|#@]|[-*_]{3,}$|={3,}$|\[[^\]]*\](?::|\[)|[$%]\s|(?:user|tool)\s*:)/i.test(text) ||
         /^(?: {4}|\t)/.test(raw) ||
         noteProblem(text)
       ) {

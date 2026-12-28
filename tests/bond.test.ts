@@ -290,6 +290,21 @@ test('真实本机 HTTP 请求与选择性召回预览一致；切换服务开�
 })
 
 const note = (text: string, original = text) => ({ text, original, day: '2026-06-18' })
+test('原文或改稿为文件索引时复核和确认均拒绝，混合提交无部分写入', async (t) => {
+  const h = fixture(t)
+  const cmd = { person: h.state().person, source: 'Codex' as const }
+  const index = '  - `topic.md` — 主题条目  '
+  const fact = note('我用 `topic.md` 记日记')
+  for (const invalid of [note('改成正文', index), note(index, '原始正文')]) {
+    const notes = [fact, invalid]
+    const result = await h.run({ ...cmd, op: 'checkNotes', notes })
+    assert.deepEqual(result.noteChecks, [{}, { blocked: '文件索引' }])
+    assert.ok((await h.engine.run({ ...cmd, op: 'importNotes', notes })).error)
+    assert.equal(h.state().memories.length, 0)
+    assert.deepEqual(h.store.all('SELECT * FROM note_imports'), [])
+  }
+})
+
 test('预览按当前角色查重，跳过已有候选与已忽略项，换角色后拒绝原确认', async (t) => {
   const h = fixture(t),
     { run, state, pair } = h
