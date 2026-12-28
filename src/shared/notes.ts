@@ -286,6 +286,15 @@ function referenceDefinition(raw: string) {
   return referenceKey(def[1])
 }
 
+// Local to this selection. Only successful imports get a batch-wide file number.
+export class NoteFileError extends Error {
+  readonly fileIndex: number
+  constructor(fileIndex: number, message: string) {
+    super(message)
+    this.fileIndex = fileIndex
+  }
+}
+
 // No Markdown rendering, path resolution, includes, or lookup outside this selection.
 export function parseNotes(source: NoteSource, files: { name: string; body: string }[]) {
   if (!sources.includes(source) || !files.length || files.length > maxNoteFiles)
@@ -295,21 +304,22 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
   let ruleLines = 0
   let feedbackFiles = 0
   for (const [fileIndex, { name, body }] of files.entries()) {
-    if (!acceptsNote(source, name)) throw Error('请选择对应来源的记忆笔记，不支持规则文件。')
-    if (body.includes('\0')) throw Error('请选择 UTF-8 文本笔记。')
+    if (!acceptsNote(source, name))
+      throw new NoteFileError(fileIndex, '请选择对应来源的记忆笔记，不支持规则文件。')
+    if (body.includes('\0')) throw new NoteFileError(fileIndex, '请选择 UTF-8 文本笔记。')
     const lines = body.replace(/^\uFEFF/, '').split(/\r\n?|\n/)
     let start = 0
     const dated = name.match(/(?:^|\D)(\d{4}-\d\d-\d\d)(?!\d)/)?.[1]
     let fileDay = dated && validDay(dated) ? dated : ''
     if (lines[0].trim() === '---') {
       const end = lines.findIndex((s, i) => i > 0 && s.trim() === '---')
-      if (end < 0) throw Error('笔记开头的资料栏没有结束。')
+      if (end < 0) throw new NoteFileError(fileIndex, '笔记开头的资料栏没有结束。')
       let feedback = false
       for (const line of lines.slice(1, end)) {
         const key = typeField.exec(line)
         if (key) {
           const value = line.slice(key[0].length)
-          if (ruleType.test(value)) throw Error('不支持规则文件。')
+          if (ruleType.test(value)) throw new NoteFileError(fileIndex, '不支持规则文件。')
           if (feedbackType.test(value)) feedback = true
           continue
         }

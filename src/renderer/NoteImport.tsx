@@ -7,6 +7,7 @@ import {
   maxNoteBytes,
   maxNoteFiles,
   maxNotes,
+  NoteFileError,
   notePositionLabel,
   type Batch,
   type NoteUndo,
@@ -293,22 +294,24 @@ function NoteDialog({ close, onLocate, resume, included }: ImportProps) {
       if (count > maxNoteFiles || bytes > maxNoteBytes) throw Error('一次最多 20 份笔记，合计 512 KB。')
       const invalid = files.findIndex((f) => !acceptsNote(origin, f.name))
       if (invalid >= 0) {
-        const which = files.length > 1 ? `本次第 ${invalid + 1} 份文件不符合要求。` : ''
         const hint =
           origin === 'OpenClaw'
             ? 'OpenClaw 只接受 MEMORY.md 或日期日记。'
             : `${origin} 请选择可读笔记，避开规则文件和会话日志。`
-        throw Error(which + hint + (data ? '请核对追加来源和文件名。' : '请核对来源和文件名。'))
+        throw new NoteFileError(
+          invalid,
+          hint + (data ? '请核对追加来源和文件名。' : '请核对来源和文件名。'),
+        )
       }
       const input = []
-      for (const f of files) {
+      for (const [index, f] of files.entries()) {
         try {
           input.push({
             name: f.name,
             body: new TextDecoder('utf-8', { fatal: true }).decode(await f.arrayBuffer()),
           })
         } catch {
-          throw Error('无法读取，请选择 UTF-8 文本笔记。')
+          throw new NoteFileError(index, '无法读取，请选择 UTF-8 文本笔记。')
         }
       }
       const parsed = parseNotes(origin, input)
@@ -341,7 +344,15 @@ function NoteDialog({ close, onLocate, resume, included }: ImportProps) {
         feedbackFiles: (data?.feedbackFiles ?? 0) + parsed.feedbackFiles,
       })
     } catch (e) {
-      warn(e instanceof Error ? e.message : '读取失败，请重试。')
+      if (e instanceof NoteFileError) {
+        const which = files.length > 1 ? `本次第 ${e.fileIndex + 1} 份 · ` : ''
+        const retry = data
+          ? '原预览已保留，请重选本次文件。'
+          : files.length > 1
+            ? '本次所选文件均未加入。'
+            : ''
+        warn(which + e.message + retry)
+      } else warn(e instanceof Error ? e.message : '读取失败，请重试。')
     } finally {
       work(false)
       if (data)

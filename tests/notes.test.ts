@@ -5,12 +5,41 @@ import {
   findOrigins,
   originGroups,
   batchMemory,
+  NoteFileError,
   parseNotes,
   noteProblem,
   noteOrigin,
   acceptsNote,
   sources,
 } from '../src/shared/notes'
+
+test('同名笔记出错按本次选择定位，跳过反馈文件不改变序号，错误不带文件名和正文', () => {
+  const file = (body: string) => ({ name: '2026-06-18-demo.md', body })
+  const feedback = file('---\ntype: feedback\n---\n样例')
+  const good = file('在湖边写生')
+  for (const source of sources) {
+    for (const body of ['样例\0', '---\n样例', '---\ntype: rule\n---\n样例']) {
+      for (const index of [0, 1, 19]) {
+        const files = Array.from({ length: 20 }, (_, i) =>
+          i === index ? file(body) : i === 0 ? feedback : good,
+        )
+        assert.throws(
+          () => parseNotes(source, files),
+          (e) => {
+            assert.ok(e instanceof NoteFileError)
+            assert.equal(e.fileIndex, index)
+            assert.doesNotMatch(e.message, /样例|demo|写生/)
+            return true
+          },
+        )
+      }
+    }
+    assert.throws(
+      () => parseNotes(source, Array(21).fill(good)),
+      (e) => e instanceof Error && !(e instanceof NoteFileError),
+    )
+  }
+})
 
 test('跨批查找按同一条的来源、笔记日期和原位置精确匹配，同位置不合并', () => {
   const origin = 'Claude Code · 2026-06-20'
