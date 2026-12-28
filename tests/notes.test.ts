@@ -363,7 +363,12 @@ test('日期日记与会话归档合选时只列正文，过滤不改变文件�
   }
   const diary = { name: '2026-06-18.md', body: '我喜欢石榴' }
   for (const source of sources) {
-    assert.deepEqual(parseNotes(source, [archive]), { notes: [], skipped: 3, ruleLines: 0 })
+    assert.deepEqual(parseNotes(source, [archive]), {
+      notes: [],
+      skipped: 3,
+      ruleLines: 0,
+      feedbackFiles: 0,
+    })
     for (const files of [
       [diary, archive],
       [archive, diary],
@@ -485,7 +490,7 @@ test('结构笔记按文件和标题过滤，只有正文参与预览，保留�
   ].join('\n')
   for (const source of sources) {
     const blank = parseNotes(source, [{ name, body: index }])
-    assert.deepEqual(blank, { notes: [], skipped: 2, ruleLines: 0 })
+    assert.deepEqual(blank, { notes: [], skipped: 2, ruleLines: 0, feedbackFiles: 0 })
     const { notes, skipped, ruleLines } = parseNotes(source, [
       { name, body: index },
       { name, body: '我喜欢石榴' },
@@ -955,4 +960,125 @@ test('大批同目标笔记只取一条待核依据，查找跳过全部已选�
   const outside = indexNotes(rows).outside(Array.from({ length: 120 }, (_, i) => i))
   assert.equal(outside(rows[0]), rows[121])
   assert.equal(outside(rows[1]), rows[120])
+})
+
+test('只跳过资料栏明确标注的反馈文件，保留同名事实文件及原位置', () => {
+  const name = 'MEMORY.md'
+  for (const source of sources) {
+    for (const tag of [
+      'type: feedback',
+      'TYPE : "Feedback"  # demo',
+      "'type': 'feedback'",
+      'type:\tFEEDBACK',
+    ]) {
+      const first =
+        '\uFEFF---\r\n' +
+        tag +
+        '\r\n---\r\n先列要点\r\n**Why:** 便于核对\r\n**How to apply:** 先列表\r\n再概括'
+      const result = parseNotes(source, [
+        { name, body: first },
+        { name, body: '---\ntype: user\ndate: 2026-06-19\n---\n我喜欢石榴' },
+      ])
+      assert.equal(result.feedbackFiles, 1)
+      assert.deepEqual(
+        result.notes.map((n) => [n.text, n.fileIndex, n.line, n.day]),
+        [['我喜欢石榴', 1, 5, '2026-06-19']],
+      )
+    }
+    for (const type of ['feedback-loop', 'feedback_v2', 'user', 'project']) {
+      const result = parseNotes(source, [
+        { name, body: '---\ntype: ' + type + '\n---\n我在学习 feedback 这个单词' },
+      ])
+      assert.equal(result.feedbackFiles, 0)
+      assert.equal(result.notes[0].line, 4)
+    }
+    assert.throws(() => parseNotes(source, [{ name, body: '---\ntype: feedback\n未结束' }]), /没有结束/)
+    assert.throws(
+      () => parseNotes(source, [{ name, body: '---\ntype: feedback\ntype: rule\n---\n正文' }]),
+      /规则/,
+    )
+  }
+})
+
+test('普通文件名和正文允许 feedback，明确操作字段的连续行、子列表及引用不作事实', () => {
+  const keep = [
+    '[周末]',
+    '我收到 feedback',
+    'type: feedback',
+    'How to apply for college',
+    '我喜欢 How to apply: 这一章',
+  ]
+  const body = [
+    ...keep,
+    '**How to apply:** 先列表',
+    '再概括',
+    '[周末]: topic.md',
+    '',
+    '我喜欢石榴',
+    '- __HOW TO APPLY__：分行',
+    '  - 先写标题',
+    '  然后列出操作',
+    '- 周末游泳',
+    'How to apply: <!-- 说明 -->',
+    '',
+    '1. 操作步骤',
+    '2. 收尾',
+    '## 日记',
+    '周三散步',
+  ].join('\n')
+  const result = parseNotes('Claude Code', [{ name: 'feedback_demo.md', body }])
+  assert.equal(result.ruleLines, 9)
+  assert.deepEqual(
+    result.notes.map((n) => n.text),
+    [...keep, '我喜欢石榴', '周末游泳', '周三散步'],
+  )
+  assert.deepEqual(
+    result.notes.slice(-3).map((n) => n.line),
+    [10, 14, 20],
+  )
+})
+
+test('操作章节遵循标题层级，代码和注释中的字段不生效，跨文件不延续', () => {
+  const name = 'MEMORY.md'
+  const body = [
+    '# 2026-06-18',
+    '## How to apply',
+    '操作一',
+    '### 细节',
+    '操作二',
+    '## 偏好',
+    '~~~',
+    'How to apply: 演示',
+    '~~~',
+    '游泳',
+    '<!--',
+    '**How to apply:** 演示',
+    '-->',
+    '看海',
+    'How to apply',
+    '---',
+    '操作三',
+    '生活记录',
+    '---',
+    '骑车',
+    '    How to apply: 代码示例',
+    '周末跑步',
+    '**How to apply**: 末段',
+    '收尾',
+  ].join('\n')
+  const result = parseNotes('Codex', [
+    { name, body },
+    { name, body: '晨读' },
+  ])
+  assert.equal(result.ruleLines, 5)
+  assert.deepEqual(
+    result.notes.map((n) => [n.text, n.line, n.day]),
+    [
+      ['游泳', 10, '2026-06-18'],
+      ['看海', 14, '2026-06-18'],
+      ['骑车', 20, '2026-06-18'],
+      ['周末跑步', 22, '2026-06-18'],
+      ['晨读', 1, ''],
+    ],
+  )
 })

@@ -211,6 +211,8 @@ function NoteDialog({ close, onLocate, resume }: ImportProps) {
         }
       }
       const parsed = parseNotes(origin, input)
+      if (!parsed.notes.length && parsed.feedbackFiles)
+        throw Error(`已跳过 ${parsed.feedbackFiles} 份反馈笔记，没有可预览的正文。`)
       if (!parsed.notes.length && parsed.ruleLines)
         throw Error(`所选文件已排除规则章节中的 ${parsed.ruleLines} 行，没有可预览的正文。`)
       if (!parsed.notes.length) throw Error('没有可预览的正文。请直接选择主题笔记，链接不会自动打开。')
@@ -235,6 +237,7 @@ function NoteDialog({ close, onLocate, resume }: ImportProps) {
         priorBatches: data?.priorBatches,
         skipped: (data?.skipped ?? 0) + parsed.skipped,
         ruleLines: (data?.ruleLines ?? 0) + parsed.ruleLines,
+        feedbackFiles: (data?.feedbackFiles ?? 0) + parsed.feedbackFiles,
       })
     } catch (e) {
       warn(e instanceof Error ? e.message : '读取失败，请重试。')
@@ -316,9 +319,14 @@ function NoteDialog({ close, onLocate, resume }: ImportProps) {
         <strong className="clip grow" title={role.name}>
           当前角色 · {role.name}
         </strong>
-        {!history && data && data.ruleLines > 0 && (
+        {!history && data && (data.ruleLines > 0 || data.feedbackFiles > 0) && (
           <small className="note-rules" role="status">
-            已排除规则章节中的 {data.ruleLines} 行
+            {[
+              data.feedbackFiles && `已跳过 ${data.feedbackFiles} 份反馈笔记`,
+              data.ruleLines && `已排除规则章节中的 ${data.ruleLines} 行`,
+            ]
+              .filter(Boolean)
+              .join(' · ')}
           </small>
         )}
         {history && batches.length > 0 && (

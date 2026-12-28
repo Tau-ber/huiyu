@@ -854,3 +854,19 @@ test('长笔记仍只允许本角色一次核对或导入 120 条，超限与角
   await h.run({ op: 'undoNotes', person, batch: saved[0].importBatch!.id })
   assert.equal(h.state().memories.length, 0)
 })
+
+test('操作字段在原文或改稿中都不能确认，混合提交不写入任何条目', async (t) => {
+  const h = fixture(t)
+  const cmd = { person: h.state().person, source: 'Claude Code' as const, reviewHistory: true }
+  const fact = note('我在学习 feedback 这个单词')
+  for (const field of ['**How to apply:** 按顺序', '  - __HOW TO APPLY__：分行', 'How to apply: 先列表']) {
+    for (const bad of [note('改成正文', field), note(field, '原来是正文')]) {
+      const notes = [fact, bad]
+      const result = await h.run({ ...cmd, op: 'checkNotes', notes })
+      assert.deepEqual(result.noteChecks, [{}, { blocked: '操作说明' }])
+      assert.ok((await h.engine.run({ ...cmd, op: 'importNotes', notes })).error)
+      assert.deepEqual(h.state().memories, [])
+      assert.deepEqual(h.store.all('SELECT * FROM note_imports'), [])
+    }
+  }
+})

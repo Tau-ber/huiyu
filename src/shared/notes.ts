@@ -105,6 +105,9 @@ const listMarker = /^(?:[-*+]|\d+[.)])\s+/
 // Match a complete field label, including "**Session Key:**" and "**Session Key**:".
 const sessionField = /^(?:\*\*|__)?session[ \t]+(?:key|id)(?:\*\*|__)?\s*[:：]/i
 const sessionSource = /^(?:\*\*|__)?source(?:\*\*|__)?\s*[:：]/i
+const feedbackType =
+  /^(?:type|"type"|'type')[ \t]*:[ \t]*(?:feedback|"feedback"|'feedback')(?:[ \t]+#.*)?[ \t]*$/i
+const applyField = /^(?:\*\*|__)?how[ \t]+to[ \t]+apply(?:\*\*|__)?[ \t]*[:：](?:\*\*|__)?/i
 
 // A task log can wrap its location fields onto separate lines. Match record
 // shapes, not prose mentioning a filename or the word "scope".
@@ -122,6 +125,7 @@ export function noteProblem(text: string) {
   // A standalone file reference may have a caption. Keep prose that mentions a file.
   const entry = text.trim().replace(listMarker, '')
   if (sessionField.test(entry)) return '会话元数据'
+  if (applyField.test(entry.replace(/^#{1,6}\s+/, ''))) return '操作说明'
   if (
     /^`[^`]+\.(?:md|txt)`(?:\s*[:：—–-].*)?$/i.test(entry) ||
     (/^`?(?:\.[/\\])?rollout_summaries[/\\]/i.test(entry) && rolloutRecord(entry))
@@ -172,6 +176,8 @@ function headingName(heading: string) {
 // Match whole section names only. A hobby or preference can mention rules too.
 function ruleHeading(title: string) {
   return (
+    /^how to apply$/i.test(title) ||
+    applyField.test(title) ||
     /^(?:工作|项目|助手|系统|行为|回复|回答|输出|格式|排版|写作)?(?:规则|指令|规范)$/.test(title) ||
     /^(?:系统提示词|表格细则|回复格式|输出格式|排版要求)$/.test(title) ||
     /^system prompt$/i.test(title) ||
@@ -253,6 +259,7 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
   const notes: (Note & { file: string; fileIndex: number; line: number })[] = []
   let skipped = 0
   let ruleLines = 0
+  let feedbackFiles = 0
   for (const [fileIndex, { name, body }] of files.entries()) {
     if (!acceptsNote(source, name)) throw Error('请选择对应来源的记忆笔记，不支持规则文件。')
     if (body.includes('\0')) throw Error('请选择 UTF-8 文本笔记。')
@@ -263,11 +270,19 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
     if (lines[0].trim() === '---') {
       const end = lines.findIndex((s, i) => i > 0 && s.trim() === '---')
       if (end < 0) throw Error('笔记开头的资料栏没有结束。')
+      let feedback = false
       for (const line of lines.slice(1, end)) {
+        if (feedbackType.test(line)) feedback = true
         const match = line.match(/^(?:date|created|updated):\s*["']?(\d{4}-\d\d-\d\d)(?:\b|T)/i)
         if (match && validDay(match[1])) fileDay = match[1]
         if (/^type:\s*["']?(?:rule|instruction|agent|skill|prompt|system)/i.test(line))
           throw Error('不支持规则文件。')
+      }
+      // A feedback file can start with an unlabeled directive, before Why
+      // and How to apply. Keep its file slot, never its body or definitions.
+      if (feedback) {
+        feedbackFiles++
+        continue
       }
       start = end + 1
     }
@@ -276,6 +291,7 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
     const first = notes.length
     const definitions = new Set<string>()
     let ruleLevel = 0
+    let application: { indent: number; hasBody: boolean } | undefined
     let summaryLevel = 0
     let sessionHeader = false
     let groupHeader = false
@@ -285,7 +301,10 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
     for (let index = start; index < lines.length; index++) {
       const raw = lines[index]
       const line = raw.trim()
-      if (!line) continue
+      if (!line) {
+        if (!fence && !comment && application?.hasBody) application = undefined
+        continue
+      }
       if (fence) {
         if (line.startsWith(fence) && !line.slice(fence.length).replaceAll(fence[0], '').trim()) fence = ''
         continue
@@ -294,6 +313,7 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
       // A trailing HTML comment must not hide a heading or supply its date.
       const heading = !comment && sectionHeading(raw, lines[index + 1])
       if (heading) {
+        application = undefined
         const { level, rule, day, underlined } = heading
         if (underlined) index++ // Consume only the underline, retaining physical row numbers.
         while (dates.at(-1)!.level >= level) dates.pop()
@@ -308,9 +328,13 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
         rolloutList = heading.rollouts
         if (day && validDay(day)) dates.push({ level, day })
       }
+      const text = line.replace(listMarker, '').trim()
+      const indentedCode = /^(?: {4}|\t)/.test(raw)
+      const field = !comment && !heading && !indentedCode && text.match(applyField)
       if (comment || line.includes('<!--')) {
         comment = line.lastIndexOf('-->') < line.lastIndexOf('<!--') || !line.includes('-->')
-        continue
+        // A trailing comment doesn't cancel an explicit field.
+        if (!field) continue
       }
       const code = line.match(/^(~{3,}|\x60{3,})/)
       if (code) {
@@ -326,17 +350,28 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
         skipped++
         continue
       }
+      // An inline field owns its paragraph and nested list. A sibling list
+      // item starts a new entry. Do this before collecting reference targets.
+      const indent = text === line ? -1 : raw.length - raw.trimStart().length
+      if (application && indent >= 0 && indent <= application.indent) application = undefined
+      if (!application && field) {
+        const body = text.slice(field[0].length).split('<!--', 1)[0]
+        application = { indent, hasBody: !!body.trim() }
+      } else if (application) application.hasBody = true
+      if (application) {
+        ruleLines++
+        continue
+      }
       if (line.startsWith('[') && line.includes(']:')) {
         const key = referenceDefinition(raw)
         if (key) definitions.add(key)
       }
-      const text = line.replace(listMarker, '').trim()
       if (
         (sessionHeader && sessionSource.test(text)) ||
         (groupHeader && /^scope\s*[:：]/i.test(text)) ||
         (rolloutList && rolloutRecord(text)) ||
         /^(?:[>|#@]|[-*_]{3,}$|={3,}$|\[[^\]]*\](?::|\[)|[$%]\s|(?:user|tool)\s*:)/i.test(text) ||
-        /^(?: {4}|\t)/.test(raw) ||
+        indentedCode ||
         noteProblem(text)
       ) {
         skipped++
@@ -364,5 +399,5 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
       notes.length = keep
     }
   }
-  return { notes, skipped, ruleLines }
+  return { notes, skipped, ruleLines, feedbackFiles }
 }

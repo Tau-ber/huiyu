@@ -82,6 +82,149 @@ const accept = async (n) => {
   )
 }
 
+async function verifyFeedbackNotes() {
+  const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+  const segment = () => visible(panel().locator('[aria-label="分段预览"][aria-busy="false"]'))
+  const feedback = [
+    'feedback_demo.md',
+    '---\ntype: feedback\n---\n**How to apply:** 每次回答先列表\n再附一段操作摘要',
+  ]
+  const fact = '我喜欢石榴'
+  const topic = ['topic.md', fact]
+  const restart = async () => {
+    await close()
+    await app.close()
+    await launch()
+    await open()
+  }
+  const pick = async () => {
+    await start()
+    await click('Claude Code')
+    await upload(feedback, topic)
+    await ready()
+    await visible(panel().getByText('已跳过 1 份反馈笔记'))
+    assert.equal(await panel().locator('textarea').count(), 1)
+    assert.equal(await panel().getByLabel('第 1 条内容').inputValue(), fact)
+    assert.equal(
+      await panel().locator('.note-location').innerText(),
+      '第 1 条 · Claude Code · 文件 2 · 第 1 行',
+    )
+    await click('选择无冲突项')
+    assert.ok(await named('确认导入 1 条').isEnabled())
+  }
+  await launch()
+  await open()
+  await pick()
+  await page.keyboard.press('Escape')
+  await panel().waitFor({ state: 'hidden' })
+  await restart()
+  assert.deepEqual((await snapshot()).memories, [])
+  await pick()
+  await accept(1)
+  await click('完成')
+  await restart()
+  assert.deepEqual(
+    (await snapshot()).memories.map((m) => [m.text, m.origin, m.enabled, m.importBatch.position]),
+    [[fact, 'Claude Code', false, { fileNumber: 2, line: 1 }]],
+  )
+  await click('下次请求')
+  const details = q('.bond details').first()
+  if (!(await details.evaluate((el) => el.open))) await details.locator('summary').click()
+  assert.doesNotMatch(await details.innerText(), /石榴|每次回答|操作摘要|How to apply/i)
+  await click('记忆')
+  await start()
+  await click('导入记录 · 1')
+  await click('撤销这批')
+  assert.deepEqual(await panel().locator('.note-removals li').allTextContents(), [fact])
+  await click('确认撤销 1 条')
+  await visible(panel().getByText(/已撤销 1 条/))
+  await click('完成')
+  await restart()
+  assert.deepEqual((await snapshot()).memories, [])
+  console.log(
+    '通过 · 反馈和主题合选仅见文件 2 第 1 行，取消重启零写入，确认重启默认停用、请求预览无内容、撤销回空',
+  )
+
+  await start()
+  await click('Codex')
+  await upload(['feedback_topic.md', '---\ntype: user\n---\n我在学习 feedback 这个单词'])
+  await ready()
+  const edit = panel().getByLabel('第 1 条内容', { exact: true })
+  await choose(1).check()
+  await edit.fill('**How to apply:** 先列要点')
+  await ready()
+  assert.ok(await choose(1).isDisabled())
+  assert.ok(await named('确认导入 0 条').isDisabled())
+  await edit.fill('我在练习 feedback 的读音')
+  await ready()
+  await choose(1).check()
+  await panel().getByLabel('追加来源').selectOption('Claude Code')
+  await upload(feedback)
+  await visible(panel().getByRole('alert').filter({ hasText: '已跳过 1 份反馈笔记' }))
+  assert.ok(await choose(1).isChecked())
+  assert.equal(await edit.inputValue(), '我在练习 feedback 的读音')
+  await shot('feedback-retry', 720, 550)
+  const fill = Array.from({ length: 119 }, (_, i) => '随笔 ' + i)
+  await upload(feedback, ['topic.md', ['## 工作规则', '先概括', '## 日记', ...fill].join('\n')])
+  await visible(choose(120))
+  await ready()
+  await visible(panel().getByText(/已跳过 1 份反馈笔记.*已排除规则章节中的 1 行/))
+  assert.equal(await panel().locator('textarea').count(), 120)
+  assert.equal(
+    await panel().locator('.note-location').nth(1).innerText(),
+    '第 2 条 · Claude Code · 文件 3 · 第 4 行',
+  )
+  assert.ok(await choose(1).isChecked())
+  await panel().getByLabel('追加来源').selectOption('OpenClaw')
+  await upload(['2026-06-20.md', '周末学陶艺'])
+  await segment()
+  assert.equal(await panel().locator('#body-0').innerText(), '我在练习 feedback 的读音')
+  const search = panel().getByLabel('查找正文或日期')
+  await search.fill('操作摘要')
+  await visible(panel().getByText('没有匹配的笔记'))
+  await search.fill('')
+  await segment()
+  await choose(2).check()
+  await click('末条')
+  await segment()
+  await choose(121).check()
+  await click('核对已选 3 / 120')
+  await ready()
+  await click('文件来源')
+  assert.equal(await panel().getByLabel('文件 2 的来源').count(), 0)
+  await panel().getByLabel('文件 3 的来源').selectOption('Codex')
+  await click('返回预览')
+  await ready()
+  assert.ok(
+    (await choose(1).isChecked()) && !(await choose(2).isChecked()) && (await choose(3).isChecked()),
+  )
+  await shot('feedback-review', 1090, 880)
+  await choose(2).check()
+  await accept(3)
+  await click('完成')
+  await restart()
+  assert.deepEqual(
+    (await snapshot()).memories.map((m) => [m.text, m.origin, m.enabled, m.importBatch.position]),
+    [
+      ['我在练习 feedback 的读音', 'Codex', false, { fileNumber: 1, line: 4 }],
+      ['随笔 0', 'Codex', false, { fileNumber: 3, line: 4 }],
+      ['周末学陶艺', 'OpenClaw · 2026-06-20', false, { fileNumber: 4, line: 1 }],
+    ],
+  )
+  await close()
+  await q('.person').nth(1).click()
+  await visible(q('.who').getByText('澄海'))
+  assert.deepEqual((await snapshot()).memories, [])
+  assert.deepEqual(errors, [])
+  await app.close()
+  app = undefined
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir)
+  console.log(
+    '通过 · 操作字段改稿禁选，纯反馈追加失败保留原稿和勾选，混合追加 120 转 121、搜索、换源、位置、重启和角色隔离',
+  )
+}
+
 async function verifyFilteredConflicts() {
   const segment = () => visible(panel().locator('[aria-label="分段预览"][aria-busy="false"]'))
   const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
@@ -2739,6 +2882,7 @@ async function verifyRuleSections(otherMemories) {
 }
 
 try {
+  await verifyFeedbackNotes()
   await verifyFilteredConflicts()
   await verifySourceCorrection()
   for (const source of ['Codex', 'Claude Code', 'OpenClaw']) await verifyTaskNotes(source)
