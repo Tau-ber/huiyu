@@ -28,25 +28,29 @@ export function conflicts(fact: Fact, saved: Memory[]) {
   })
 }
 
+// Names share a bucket. A preference only looks in its opposite bucket.
+export function noteConflictKeys({ text, category }: Fact) {
+  if (category === '称呼') return { own: 'name', other: 'name' }
+  if (category !== '喜好') return
+  const value = like(text)
+  if (!value) return
+  const yes = '+' + value.target
+  const no = '-' + value.target
+  return value.negative ? { own: no, other: yes } : { own: yes, other: no }
+}
+
 // Up to 120 preview rows can reference a role with 20,000 memories.
 // The caller supplies eligible records in display priority order. Never
 // change enabled flags or expand the chat/retirement conflict scope.
 export function indexNoteConflicts(records: Memory[]) {
-  const names = records.find((m) => m.category === '称呼')
-  const likes = new Map<string, Memory>()
-  const dislikes = new Map<string, Memory>()
+  const first = new Map<string, Memory>()
   for (const m of records) {
-    if (m.category !== '喜好') continue
-    const value = like(m.text)
-    if (!value) continue
-    const map = value.negative ? dislikes : likes
-    if (!map.has(value.target)) map.set(value.target, m)
+    const keys = noteConflictKeys(m)
+    if (keys && !first.has(keys.own)) first.set(keys.own, m)
   }
-  return ({ text, category }: Fact) => {
-    if (category === '称呼') return names
-    if (category !== '喜好') return
-    const value = like(text)
-    if (value) return (value.negative ? likes : dislikes).get(value.target)
+  return (fact: Fact) => {
+    const keys = noteConflictKeys(fact)
+    if (keys) return first.get(keys.other)
   }
 }
 

@@ -46,7 +46,24 @@ function related(index: number, checks: NoteCheck[]) {
   return rows
 }
 
-type Review = { notes: Note[]; checks: NoteCheck[]; person: string }
+type Row = PreviewData['notes'][number]
+type Outside = (row: Row) => Row | undefined
+type PreviewCheck = NoteCheck & { peer?: Row }
+type Review = { notes: Note[]; checks: PreviewCheck[]; person: string }
+
+// Keep local evidence out of IPC. conflictRows always indexes the current
+// slice, never the whole import. Source changes apply to a whole file.
+export function withPeers(checks: NoteCheck[], rows: Row[], outside?: Outside): PreviewCheck[] {
+  const sourcesByFile = new Map(rows.map((r) => [r.fileIndex, r.source]))
+  return checks.map((issue, i) => {
+    if (issue.blocked) return issue
+    const j = issue.conflictRows?.[0]
+    const other = j === undefined ? outside?.(rows[i]) : rows[j]
+    if (!other) return issue
+    const peer = { ...other, source: sourcesByFile.get(other.fileIndex) ?? other.source }
+    return { ...issue, peer, conflict: issue.conflict ?? peer.text.trim() }
+  })
+}
 
 // Rows only grow by appending. An unchanged first warning can hide another
 // conflicting row, so compare the affected texts as well as the visible hint.
@@ -57,6 +74,7 @@ function needsReview(i: number, next: Review, prior?: Review) {
     !prior ||
     prior.notes[i]?.text !== next.notes[i].text ||
     prior.checks[i]?.conflict !== issue.conflict ||
+    prior.checks[i]?.peer?.text !== issue.peer?.text ||
     !sameNoteConflict(prior.checks[i]?.existing, issue.existing)
   )
     return true
@@ -96,8 +114,9 @@ function reconcile(old: Choice, next: Review, prior?: Review): Choice {
   }
 }
 
-export function NoteConflict({ issue, id }: { issue: NoteCheck; id: string }) {
+export function NoteConflict({ issue, id }: { issue: PreviewCheck; id: string }) {
   const old = issue.existing
+  const peer = issue.peer
   const batch = old?.importBatch
   return (
     <div className="note-warning" id={id}>
@@ -117,6 +136,11 @@ export function NoteConflict({ issue, id }: { issue: NoteCheck; id: string }) {
           {!batch && ' · '}单独勾选可另存，旧项不变。
         </small>
       )}
+      {peer && (
+        <small>
+          同批待核 · {peer.source} · 文件 {peer.fileIndex + 1} · 第 {peer.line} 行{old && ' · ' + peer.text}
+        </small>
+      )}
     </div>
   )
 }
@@ -128,6 +152,7 @@ export function NotePreview({
   returnToList,
   selection,
   baseline,
+  outside,
   person,
   source,
   busy,
@@ -136,11 +161,12 @@ export function NotePreview({
   submit,
 }: PreviewProps &
   (
-    | (AppendProps & { returnToList?: never; baseline?: never })
+    | (AppendProps & { returnToList?: never; baseline?: never; outside?: never })
     | {
         append?: never
         selection?: never
         baseline: PreviewProps['data']['notes']
+        outside: Outside
         returnToList: (selection: Set<number>) => void
       }
   )) {
@@ -189,7 +215,7 @@ export function NotePreview({
           warn(result.error || '核对失败，请重新选择。')
           return
         }
-        const next = { notes, checks: current, person }
+        const next = { notes, checks: withPeers(current, rows, outside), person }
         check(next)
         choose((old) => reconcile(old, next, review?.person === person ? review : undefined))
       } catch {
@@ -200,7 +226,7 @@ export function NotePreview({
       live = false
       clearTimeout(id)
     }
-  }, [checks, review, notes, source, person, warn, choose, data.priorBatches])
+  }, [checks, review, notes, rows, outside, source, person, warn, choose, data.priorBatches])
 
   function change(next: typeof rows) {
     warn('')

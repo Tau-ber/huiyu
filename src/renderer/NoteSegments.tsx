@@ -1,7 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { indexNotes } from '../shared/note-index'
 import { maxNotes, type NoteCheck, type NoteSource } from '../shared/notes'
-import { NotePreview, NoteFiles, NoteConflict, type PreviewProps, type AppendProps } from './NotePreview'
+import {
+  NotePreview,
+  NoteFiles,
+  NoteConflict,
+  withPeers,
+  type PreviewProps,
+  type AppendProps,
+} from './NotePreview'
 
 type Props = PreviewProps & AppendProps & { count: number }
 type Rows = Props['data']['notes']
@@ -54,8 +61,19 @@ export function NoteSegments(props: Props) {
   const comparing = compare !== undefined
   const offset = (comparing ? part : page) * maxNotes
   const visible = useMemo(() => matches.slice(offset, offset + maxNotes), [matches, offset])
-  const checks = review?.page === visible ? review.checks : undefined
-  const ordered = [...selected.values()].sort((a, b) => a - b)
+  const checks = useMemo(
+    () =>
+      review?.page === visible
+        ? withPeers(
+            review.checks,
+            visible.map((i) => rows[i]),
+            index.outside(visible),
+          )
+        : undefined,
+    [review, visible, rows, index],
+  )
+  const ordered = useMemo(() => [...selected].sort((a, b) => a - b), [selected])
+  const outside = useMemo(() => index.outside(ordered), [index, ordered])
 
   // The main process only sees the visible slice, then the explicit selection.
   useEffect(() => {
@@ -153,6 +171,7 @@ export function NoteSegments(props: Props) {
         busy={busy}
         submit={submit}
         baseline={ordered.map((i) => rows[i])}
+        outside={outside}
         data={{ ...data, notes: draft }}
         update={edit}
         returnToList={(kept) => {
@@ -266,7 +285,7 @@ export function NoteSegments(props: Props) {
             title={
               selected.size + eligible.length > maxNotes
                 ? '本段可选数超出剩余额度，请逐条勾选'
-                : '跳过全文重复和本段提示冲突的条目'
+                : '跳过重复项和可能与同批笔记或已有记忆冲突的条目'
             }
             disabled={busy || !eligible.length || selected.size + eligible.length > maxNotes}
             onClick={() => {

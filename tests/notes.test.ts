@@ -916,3 +916,43 @@ test('改稿与原文连接两组，追加仅撤掉直接命中的勾选，改�
   assert.equal(index.duplicates(2), true)
   assert.equal(index.duplicates(8), false)
 })
+
+test('分段隐藏的相反喜好按当前正文核对，核对页过滤自己的全部旧稿', () => {
+  const row = (original: string, text = original) => ({ original, text })
+  const rows = [
+    row('我喜欢石榴'),
+    row('散步'),
+    row('我讨厌石榴', '我喜欢苹果'),
+    row('收件', '我讨厌石榴\n'),
+    row('记录', '我最近不喜欢石 榴了。'),
+    row('我讨厌苹果'),
+  ]
+  const index = indexNotes(rows)
+  assert.equal(index.outside([0])(rows[0]), rows[4])
+  assert.equal(index.outside([4])(rows[4]), rows[0])
+  assert.equal(index.outside([0, 4])(rows[0]), undefined)
+  assert.equal(index.outside([0, 4])(row('我喜欢石榴', '我喜欢苹果')), rows[5])
+  assert.equal(index.outside([0, 4])(row('我喜欢石榴', '我讨厌石榴')), undefined)
+  assert.equal(index.outside([0])(row('我喜欢石榴', '我喜欢石榴，不过要少吃')), undefined)
+  assert.equal(index.outside([1])(rows[1]), undefined)
+})
+
+test('筛选外的同义称呼或改稿重复只算重复，继续查找不同称呼', () => {
+  const row = (original: string, text = original) => ({ original, text })
+  const rows = [row('叫我小竹'), row('我叫小竹'), row('昵称', '叫我小叶'), row('叫我小白')]
+  const index = indexNotes(rows)
+  assert.equal(index.outside([0])(rows[0]), rows[2])
+  assert.equal(index.outside([0, 2, 3])(rows[0]), undefined)
+  assert.equal(index.outside([0])(row('叫我小竹', '叫我小叶')), rows[3])
+  assert.equal(index.outside([0])(row('昵称', '叫我小竹')), rows[3])
+})
+
+test('大批同目标笔记只取一条待核依据，查找跳过全部已选旧行', () => {
+  const rows = Array.from({ length: 20000 }, (_, i) => {
+    const text = i % 2 ? '我讨厌石榴' : '我喜欢石榴'
+    return { original: text, text }
+  })
+  const outside = indexNotes(rows).outside(Array.from({ length: 120 }, (_, i) => i))
+  assert.equal(outside(rows[0]), rows[121])
+  assert.equal(outside(rows[1]), rows[120])
+})

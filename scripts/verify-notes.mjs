@@ -82,6 +82,136 @@ const accept = async (n) => {
   )
 }
 
+async function verifyFilteredConflicts() {
+  const segment = () => visible(panel().locator('[aria-label="分段预览"][aria-busy="false"]'))
+  const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+  const positive = '我喜欢石榴'
+  const negative = '我讨厌石榴'
+  const neutral = Array.from({ length: 118 }, (_, i) => '散记 ' + (i + 1))
+  const first = [positive, ...neutral].join('\n')
+  const restart = async () => {
+    await close()
+    await app.close()
+    await launch()
+    await open()
+  }
+  const warning = async (n, text, origin) => {
+    const id = 'note-conflict-' + (n - 1)
+    assert.ok((await choose(n).getAttribute('aria-describedby')).split(' ').includes(id))
+    const note = panel().locator('#' + id)
+    assert.equal(await note.locator('.note-conflict').innerText(), '可能冲突 · ' + text)
+    assert.ok((await note.innerText()).includes('同批待核 · ' + origin))
+  }
+  const checkFirst = async () => {
+    await segment()
+    await warning(1, negative, 'Claude Code · 文件 2 · 第 1 行')
+    await click('选本段无冲突项')
+    assert.ok(!(await choose(1).isChecked()))
+    assert.equal(await panel().locator('input:checked').count(), 118)
+    await click('清空选择')
+  }
+  await launch()
+  await open()
+  await start()
+  await click('Claude Code')
+  await upload(['MEMORY.md', first], ['topic.md', negative + '\n散步'])
+  await checkFirst()
+  const filter = panel().getByLabel('筛选文件')
+  await filter.selectOption('0')
+  await checkFirst()
+  await filter.selectOption('-1')
+  const search = panel().getByLabel('查找正文或日期')
+  await search.fill('喜欢')
+  await segment()
+  await warning(1, negative, 'Claude Code · 文件 2 · 第 1 行')
+  assert.ok(await named('选本段无冲突项').isDisabled())
+  await search.fill('')
+  await checkFirst()
+  await page.keyboard.press('Escape')
+  await panel().waitFor({ state: 'hidden' })
+  await restart()
+  assert.deepEqual((await snapshot()).memories, [])
+  console.log(
+    '通过 · 同屏相反偏好按文件、搜索单侧、恢复全部均有依据和位置，自动只选 118 条中性文字，取消重启零写入',
+  )
+
+  await start()
+  await click('Codex')
+  await upload(['MEMORY.md', first + '\n远足'])
+  await ready()
+  await choose(1).check()
+  await panel().getByLabel('追加来源').selectOption('OpenClaw')
+  const chooser = page.waitForEvent('filechooser')
+  await click('追加文件')
+  await (
+    await chooser
+  ).setFiles([{ name: '2026-06-20.md', mimeType: 'text/markdown', buffer: Buffer.from(negative) }])
+  await segment()
+  const peer = 'OpenClaw · 文件 2 · 第 1 行'
+  await warning(1, negative, peer)
+  await click('下一段')
+  await segment()
+  await warning(121, positive, 'Codex · 文件 1 · 第 1 行')
+  assert.ok(await named('选本段无冲突项').isDisabled())
+  await click('核对已选 1 / 120')
+  await ready()
+  await warning(1, negative, peer)
+  assert.ok(await named('确认导入 0 条').isDisabled())
+  assert.ok(await named('选择无冲突项').isDisabled())
+  await shot('filtered-review', 720, 550)
+  const edit = panel().getByLabel('第 1 条内容')
+  await edit.fill('我喜欢葡萄')
+  await ready()
+  assert.equal(await panel().locator('.note-warning').count(), 0)
+  await click('选择无冲突项')
+  assert.ok(await choose(1).isChecked())
+  await edit.fill(positive)
+  await ready()
+  await warning(1, negative, peer)
+  assert.ok(!(await choose(1).isChecked()))
+  console.log(
+    '通过 · 追加后第 1 和 121 条跨段互相提示，单侧核对不自动确认，改稿解除冲突、改回后再次取消勾选',
+  )
+  await choose(1).check()
+  await accept(1)
+  await click('完成')
+  await restart()
+  const saved = (await snapshot()).memories
+  assert.deepEqual(
+    saved.map((m) => [m.text, m.origin, m.enabled, m.importBatch.position]),
+    [[positive, 'Codex', false, { fileNumber: 1, line: 1 }]],
+  )
+  await click('下次请求')
+  const details = q('.bond details').first()
+  if (!(await details.evaluate((el) => el.open))) await details.locator('summary').click()
+  assert.doesNotMatch(await details.innerText(), /石榴|散记/)
+  await click('记忆')
+  await close()
+  await q('.person').nth(1).click()
+  await visible(q('.who').getByText('澄海'))
+  assert.deepEqual((await snapshot()).memories, [])
+  await q('.person').first().click()
+  await visible(q('.who').getByText('白龙星遥'))
+  await open()
+  await start()
+  await click('导入记录 · 1')
+  await click('撤销这批')
+  assert.deepEqual(await panel().locator('.note-removals li').allTextContents(), [positive])
+  await click('确认撤销 1 条')
+  await visible(panel().getByText(/已撤销 1 条/))
+  await click('完成')
+  await restart()
+  assert.deepEqual((await snapshot()).memories, [])
+  assert.deepEqual(errors, [])
+  await app.close()
+  app = undefined
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir)
+  console.log(
+    '通过 · 手选仅保存一侧，重启后原位置正确，默认停用、请求预览与另一角色无内容，按批撤销后重启为空',
+  )
+}
+
 async function verifySourceCorrection() {
   const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
   const segment = () => visible(panel().locator('[aria-label="分段预览"][aria-busy="false"]'))
@@ -2602,6 +2732,7 @@ async function verifyRuleSections(otherMemories) {
 }
 
 try {
+  await verifyFilteredConflicts()
   await verifySourceCorrection()
   for (const source of ['Codex', 'Claude Code', 'OpenClaw']) await verifyTaskNotes(source)
   for (const source of ['Codex', 'Claude Code', 'OpenClaw']) await verifyReimport(source)

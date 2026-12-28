@@ -1,3 +1,5 @@
+import { guessCategory } from './bond'
+import { noteConflictKeys } from './changes'
 import { memoryKey } from './memory-key'
 import { noteProblem, type Note, type NotePosition, type parseNotes } from './notes'
 
@@ -44,12 +46,23 @@ export function keepAfterAppend(rows: Row[], picked: Set<number>, added: Row[]) 
   return keep
 }
 
+function buckets({ text }: Row) {
+  return noteConflictKeys({ text, category: guessCategory(text) })
+}
+
 // One bucket per normalized key, not one list per matching pair. Only the
 // already edited rows may bridge two buckets. Walk each bucket at most once.
-export function indexNotes(rows: Row[]) {
+export function indexNotes<T extends Row>(rows: T[]) {
   const groups = new Map<string, number[]>()
+  const pending = new Map<string, number[]>()
   const all = rows.map((row, i) => {
     const ids = keys(row)
+    const pair = ids.length && buckets(row)
+    if (pair) {
+      const group = pending.get(pair.own)
+      if (group) group.push(i)
+      else pending.set(pair.own, [i])
+    }
     for (const key of ids) {
       const group = groups.get(key)
       if (group) group.push(i)
@@ -74,5 +87,20 @@ export function indexNotes(rows: Row[]) {
   function replacements(i: number, selected: Set<number>) {
     return [...selected].filter((j) => i !== j && all[i].some((key) => all[j].includes(key)))
   }
-  return { related, duplicates, replacements }
+  // The active page (or draft) gets its own checks. Exclude all of its
+  // originals so edits cannot conflict with stale copies.
+  function outside(active: number[]) {
+    const skip = new Set(active)
+    return (row: Row) => {
+      const pair = buckets(row)
+      const group = pair && pending.get(pair.other)
+      if (!group) return
+      const ids = keys(row)
+      if (!ids.length) return
+      for (const i of group) {
+        if (!skip.has(i) && !all[i].some((key) => ids.includes(key))) return rows[i]
+      }
+    }
+  }
+  return { related, duplicates, replacements, outside }
 }
