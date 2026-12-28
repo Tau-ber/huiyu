@@ -356,6 +356,114 @@ test('普通分隔线不吞正文、不结束规则，列表、注释、代码�
   )
 })
 
+test('日期日记与会话归档合选时只列正文，过滤不改变文件序号或原日期', () => {
+  const archive = {
+    name: '2026-06-18-demo.md',
+    body: '# Session: demo\n- **Session Key**: demo\n## Conversation Summary\nuser: 示例\n仅作日志续行',
+  }
+  const diary = { name: '2026-06-18.md', body: '我喜欢石榴' }
+  for (const source of sources) {
+    assert.deepEqual(parseNotes(source, [archive]), { notes: [], skipped: 3, ruleLines: 0 })
+    for (const files of [
+      [diary, archive],
+      [archive, diary],
+    ]) {
+      const { notes, skipped } = parseNotes(source, files)
+      assert.deepEqual(
+        notes.map((n) => [n.text, n.source, n.fileIndex, n.line, n.day]),
+        [[diary.body, source, files.indexOf(diary), 1, '2026-06-18']],
+      )
+      assert.equal(skipped, 3)
+    }
+  }
+})
+
+test('会话摘要跳过子节、续行和引用定义，到同级恢复，跨同名文件重置', () => {
+  const name = '2026-06-18-demo.md'
+  const body = [
+    '周末游泳',
+    '# Session: demo',
+    '- **Session Key:** demo',
+    '- __Session ID__：demo',
+    '1. **Source**: demo',
+    '##  Conversation Summary ## <!-- demo -->',
+    'user: 示例',
+    '日志续行',
+    '### 2026-06-17',
+    '[周末]: demo.md',
+    '### Conversation Summary',
+    '无前缀的续行',
+    '## 用户偏好',
+    '[周末]',
+    '我在了解 Session Key 和 Conversation Summary',
+    'Source: 我的读书笔记',
+    '## 工作规则',
+    '规则正文',
+    '## Conversation Summary',
+    '下一段日志',
+  ].join('\r\n')
+  const result = parseNotes('OpenClaw', [
+    { name, body: '\uFEFF' + body },
+    { name, body: '我喜欢散步' },
+  ])
+  assert.deepEqual(
+    result.notes.map((n) => [n.fileIndex, n.line, n.text]),
+    [
+      [0, 1, '周末游泳'],
+      [0, 14, '[周末]'],
+      [0, 15, '我在了解 Session Key 和 Conversation Summary'],
+      [0, 16, 'Source: 我的读书笔记'],
+      [1, 1, '我喜欢散步'],
+    ],
+  )
+  assert.ok(result.notes.every((n) => n.day === '2026-06-18'))
+  assert.equal(result.skipped, 8)
+  assert.equal(result.ruleLines, 1)
+})
+
+test('下划线摘要识别完整标题，注释和代码里的假标题不能启停过滤', () => {
+  const body = [
+    '## Conversation Summary 的翻译',
+    '我在学英语',
+    '<!--',
+    '## Conversation Summary',
+    '-->',
+    'Session Key 是术语',
+    'Conversation Summary',
+    '---',
+    '~~~',
+    '## 日记',
+    '~~~',
+    '不应出现',
+    '<!--',
+    '# 日记',
+    '-->',
+    '记录续行',
+    '日记',
+    '===',
+    '今天去看海',
+  ].join('\n')
+  const { notes, skipped } = parseNotes('OpenClaw', [{ name: '2026-06-18-session.md', body }])
+  assert.deepEqual(
+    notes.map((n) => [n.line, n.text]),
+    [
+      [2, '我在学英语'],
+      [6, 'Session Key 是术语'],
+      [19, '今天去看海'],
+    ],
+  )
+  assert.equal(skipped, 2)
+  for (const text of ['Session ID: demo', '- **Session Key**: demo', '1. __SESSION ID:__ demo'])
+    assert.equal(noteProblem(text), '会话元数据')
+  for (const text of [
+    '我在用 Session ID: 这个例子',
+    'Session Key 的写法',
+    'Session ideas: demo',
+    'Source: 日记',
+  ])
+    assert.equal(noteProblem(text), undefined)
+})
+
 test('结构笔记按文件和标题过滤，只有正文参与预览，保留真实序号、日期和行号', () => {
   const name = 'MEMORY.md'
   const index = [

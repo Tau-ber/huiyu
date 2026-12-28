@@ -102,6 +102,10 @@ export function noteOrigin(value: unknown): value is string {
 
 const listMarker = /^(?:[-*+]|\d+[.)])\s+/
 
+// Match a complete field label, including "**Session Key:**" and "**Session Key**:".
+const sessionField = /^(?:\*\*|__)?session[ \t]+(?:key|id)(?:\*\*|__)?\s*[:：]/i
+const sessionSource = /^(?:\*\*|__)?source(?:\*\*|__)?\s*[:：]/i
+
 // A task log can wrap its location fields onto separate lines. Match record
 // shapes, not prose mentioning a filename or the word "scope".
 function rolloutRecord(text: string) {
@@ -117,6 +121,7 @@ export function noteProblem(text: string) {
   if (/[\p{Cc}\p{Cs}\p{Zl}\p{Zp}\u202a-\u202e\u2066-\u2069]/u.test(text)) return '请移除换行或控制字符'
   // A standalone file reference may have a caption. Keep prose that mentions a file.
   const entry = text.trim().replace(listMarker, '')
+  if (sessionField.test(entry)) return '会话元数据'
   if (
     /^`[^`]+\.(?:md|txt)`(?:\s*[:：—–-].*)?$/i.test(entry) ||
     (/^`?(?:\.[/\\])?rollout_summaries[/\\]/i.test(entry) && rolloutRecord(entry))
@@ -186,11 +191,15 @@ function sectionHeading(raw: string, next = '') {
   const rule = ruleHeading(name)
   const taskGroup = /^task group(?:\s*[:：]|$)/i.test(name)
   const rollouts = /^rollout_summary_files$/i.test(name)
+  const session = /^session(?:\s*[:：]|$)/i.test(name)
+  const summary = /^conversation summary$/i.test(name)
   if (
     !atx &&
     !rule &&
     !taskGroup &&
     !rollouts &&
+    !session &&
+    !summary &&
     !/^(?:\d{4}-\d\d-\d\d|索引|目录|(?:用户|个人|长期|工作)?偏好|喜好|兴趣爱好|(?:生活|日常|个人)记录|用户事实|日记|笔记|记忆)$/.test(
       name,
     ) &&
@@ -203,6 +212,8 @@ function sectionHeading(raw: string, next = '') {
     rule,
     taskGroup,
     rollouts,
+    session,
+    summary,
     day: title.match(/^(\d{4}-\d\d-\d\d)\b/)?.[1],
     underlined: !atx,
   }
@@ -265,6 +276,8 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
     const first = notes.length
     const definitions = new Set<string>()
     let ruleLevel = 0
+    let summaryLevel = 0
+    let sessionHeader = false
     let groupHeader = false
     let rolloutList = false
     let fence = '',
@@ -286,6 +299,10 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
         while (dates.at(-1)!.level >= level) dates.pop()
         // Keep the outermost rule level even when a child is another rule or a date.
         if (!ruleLevel || level <= ruleLevel) ruleLevel = rule ? level : 0
+        // A transcript can contain arbitrary continuations and nested headings.
+        // A peer of the summary can still be a diary entry inside the same Session.
+        if (!summaryLevel || level <= summaryLevel) summaryLevel = heading.summary ? level : 0
+        sessionHeader = heading.session
         // The next heading starts a new body, even within the same task group.
         groupHeader = heading.taskGroup
         rolloutList = heading.rollouts
@@ -305,12 +322,17 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
         ruleLines++
         continue
       }
+      if (summaryLevel) {
+        skipped++
+        continue
+      }
       if (line.startsWith('[') && line.includes(']:')) {
         const key = referenceDefinition(raw)
         if (key) definitions.add(key)
       }
       const text = line.replace(listMarker, '').trim()
       if (
+        (sessionHeader && sessionSource.test(text)) ||
         (groupHeader && /^scope\s*[:：]/i.test(text)) ||
         (rolloutList && rolloutRecord(text)) ||
         /^(?:[>|#@]|[-*_]{3,}$|={3,}$|\[[^\]]*\](?::|\[)|[$%]\s|(?:user|tool)\s*:)/i.test(text) ||

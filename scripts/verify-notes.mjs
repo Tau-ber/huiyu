@@ -120,8 +120,32 @@ async function verifyTaskNotes(source) {
     if (!(await details.evaluate((el) => el.open))) await details.locator('summary').click()
     const body = await details.innerText()
     assert.equal(body.includes(fact), included)
-    assert.doesNotMatch(body, /scope: demo|rollout_|cwd=|演示规则/)
+    assert.doesNotMatch(body, /scope: demo|rollout_|cwd=|演示规则|Session Key|仅作日志续行|user: 示例/)
     await click('记忆')
+  }
+  async function verifyProtectedEntry(prose, label) {
+    await mem(fact).getByLabel('启用此记忆').click()
+    await visible(mem(fact).getByRole('checkbox', { checked: true }))
+    await request(true)
+    const kept = (await snapshot()).memories.find((m) => m.text === fact)
+    assert.ok(kept.enabled && kept.importBatch.changed)
+    await start()
+    await click('导入记录 · 1')
+    await click('撤销这批')
+    assert.deepEqual(await panel().locator('.note-removals li').allTextContents(), [prose])
+    await shot(label)
+    await click('确认撤销 1 条')
+    await visible(panel().getByText(/已撤销 1 条/))
+    await click('完成')
+    await restart()
+    assert.deepEqual((await snapshot()).memories, [kept])
+    await request(true)
+    await close()
+    await q('.person').nth(1).click()
+    await visible(q('.who').getByText('澄海'))
+    await open()
+    assert.deepEqual((await snapshot()).memories, [])
+    await request(false)
   }
   await launch()
   await open()
@@ -189,30 +213,108 @@ async function verifyTaskNotes(source) {
         [fact, false, { fileNumber: 2, line: 1 }],
       ],
     )
-    await mem(fact).getByLabel('启用此记忆').click()
-    await visible(mem(fact).getByRole('checkbox', { checked: true }))
-    await request(true)
-    const kept = (await snapshot()).memories.find((m) => m.text === fact)
-    assert.ok(kept.enabled && kept.importBatch.changed)
+    await verifyProtectedEntry(prose, 'task-protect')
+    console.log(
+      '通过 · 同名笔记保留下一节的文件名正文，原行 8 和 1 不变，撤销保留已启用项，重启及切换角色核对请求预览',
+    )
+  }
+  if (source === 'OpenClaw') {
+    const summary = [
+      '# Session: demo',
+      '- **Session Key**: demo',
+      '## Conversation Summary',
+      'user: 示例',
+      '仅作日志续行',
+    ].join('\n')
+    const diary = ['2026-06-18.md', fact]
+    const archive = ['2026-06-18-demo.md', summary]
+    await start()
+    await click(source)
+    await upload(diary, archive)
+    await ready()
+    assert.deepEqual(await values(), [fact])
+    await click('选择无冲突项')
+    assert.ok(await choose(1).isChecked())
+    await visible(panel().getByText(/文件 1 · 第 1 行/))
+    await shot('diary-narrow', 720, 550)
+    await page.keyboard.press('Escape')
+    await panel().waitFor({ state: 'hidden' })
+    assert.deepEqual((await snapshot()).memories, [])
+    await start()
+    await click(source)
+    await upload(archive, diary)
+    await ready()
+    assert.deepEqual(await values(), [fact])
+    assert.equal(await choose(1).isChecked(), false)
+    await choose(1).check()
+    await shot('diary-reverse')
+    await accept(1)
+    await click('完成')
+    const selected = (await snapshot()).memories
+    assert.deepEqual(
+      selected.map((m) => [m.text, m.origin, m.enabled, m.importBatch.position]),
+      [[fact, origin, false, { fileNumber: 2, line: 1 }]],
+    )
+    await restart()
+    assert.deepEqual((await snapshot()).memories, selected)
+    await request(false)
     await start()
     await click('导入记录 · 1')
+    await click('查看来源')
+    assert.deepEqual(await panel().locator('.note-origins small').allTextContents(), [
+      origin + ' · 本批文件 2 · 第 1 行',
+    ])
+    await shot('diary-position')
+    await click('收起来源')
     await click('撤销这批')
-    assert.deepEqual(await panel().locator('.note-removals li').allTextContents(), [prose])
-    await shot('task-protect')
     await click('确认撤销 1 条')
     await visible(panel().getByText(/已撤销 1 条/))
     await click('完成')
-    await restart()
-    assert.deepEqual((await snapshot()).memories, [kept])
-    await request(true)
-    await close()
-    await q('.person').nth(1).click()
-    await visible(q('.who').getByText('澄海'))
-    await open()
     assert.deepEqual((await snapshot()).memories, [])
-    await request(false)
     console.log(
-      '通过 · 同名笔记保留下一节的文件名正文，原行 8 和 1 不变，撤销保留已启用项，重启及切换角色核对请求预览',
+      '通过 · OpenClaw 日记与会话合选只选正文，取消不写，反向手选重启只留文件 2 第 1 行，默认停用，撤销回空',
+    )
+
+    const prose = '我正在学习 Conversation Summary 的写法'
+    await start()
+    await click(source)
+    await upload(['2026-06-19-demo.md', summary + '\n## 日记\n' + prose])
+    await ready()
+    assert.deepEqual(await values(), [prose])
+    await choose(1).check()
+    const picker = page.waitForEvent('filechooser')
+    await click('追加文件')
+    await (
+      await picker
+    ).setFiles(
+      [archive, ['2026-06-18-food.md', fact]].map(([name, body]) => ({
+        name,
+        mimeType: 'text/markdown',
+        buffer: Buffer.from(body),
+      })),
+    )
+    await visible(choose(2))
+    await ready()
+    assert.deepEqual(await values(), [prose, fact])
+    assert.ok(await choose(1).isChecked())
+    await choose(2).check()
+    await shot('diary-append', 1100, 840)
+    await accept(2)
+    await click('完成')
+    const batch = (await snapshot()).memories
+    assert.deepEqual(
+      batch.map((m) => [m.text, m.origin, m.enabled, m.importBatch.position]),
+      [
+        [prose, 'OpenClaw · 2026-06-19', false, { fileNumber: 1, line: 7 }],
+        [fact, origin, false, { fileNumber: 3, line: 1 }],
+      ],
+    )
+    assert.equal(batch[0].importBatch.id, batch[1].importBatch.id)
+    await restart()
+    assert.deepEqual((await snapshot()).memories, batch)
+    await verifyProtectedEntry(prose, 'diary-protect')
+    console.log(
+      '通过 · OpenClaw 追加保留摘要相邻正文和普通带后缀日记，文件 1 行 7 与文件 3 行 1 可追溯，重启、后改保护及角色隔离一致',
     )
   }
   await app.close()

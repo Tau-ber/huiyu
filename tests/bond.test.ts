@@ -404,6 +404,20 @@ test('原文或改稿为文件索引时复核和确认均拒绝，混合提交�
   }
 })
 
+test('复核原文和改稿都拦截会话标识，混合提交不留下局部写入', async (t) => {
+  const h = fixture(t)
+  const cmd = { person: h.state().person, source: 'OpenClaw' as const }
+  const field = '- **Session Key**: demo'
+  for (const invalid of [note('改成正文', field), note(field, '原始正文')]) {
+    const notes = [note('我正在学习 Session ID 的写法'), invalid]
+    const result = await h.run({ ...cmd, op: 'checkNotes', notes })
+    assert.deepEqual(result.noteChecks, [{}, { blocked: '会话元数据' }])
+    assert.ok((await h.engine.run({ ...cmd, op: 'importNotes', notes })).error)
+    assert.deepEqual(h.state().memories, [])
+    assert.deepEqual(h.store.all('SELECT * FROM note_imports'), [])
+  }
+})
+
 test('预览按当前角色查重，跳过已有候选与已忽略项，换角色后拒绝原确认', async (t) => {
   const h = fixture(t),
     { run, state, pair } = h
@@ -666,7 +680,12 @@ test('原文和改稿都去重，重启后按角色与批次撤销，不影响�
   assert.notEqual(state().memories.at(-1)!.importBatch!.id, batch)
 })
 
-test('隔离 HTTP 服务核对导入项停用、显式启用、暂停、会话关闭和切换角色后的实际请求', async (t) => {
+for (const source of ['Codex', 'OpenClaw'] as const)
+  test(source + ' 隔离 HTTP 服务核对导入项停用、显式启用、暂停、会话关闭和切换角色后的实际请求', (t) =>
+    verifyImportedRequest(t, source),
+  )
+
+async function verifyImportedRequest(t: TestContext, source: 'Codex' | 'OpenClaw') {
   const { state, run } = fixture(t)
   const requests: MockRequest[] = []
   const server = createMockServer((body) => requests.push(body))
@@ -684,20 +703,31 @@ test('隔离 HTTP 服务核对导入项停用、显式启用、暂停、会话�
     form: { name: 'mock', model: 'mock-chat', baseUrl: 'http://127.0.0.1:' + addr.port + '/v1' },
   })
   await run({ op: 'limit', limit: 0 })
-  const { notes } = parseNotes('Codex', [
-    {
-      name: 'MEMORY.md',
-      body: '# Task Group: demo\nscope: demo\n### rollout_summary_files\n- rollout_summaries/demo.md (cwd=/demo)',
-    },
-    { name: 'topic-2026-06-18.md', body: '我喜欢桔梗' },
-  ])
+  const { notes } = parseNotes(
+    source,
+    source === 'OpenClaw'
+      ? [
+          {
+            name: '2026-06-18-demo.md',
+            body: '# Session: demo\n- **Session Key**: demo\n## Conversation Summary\nuser: 示例\n仅作日志续行',
+          },
+          { name: '2026-06-18.md', body: '我喜欢桔梗' },
+        ]
+      : [
+          {
+            name: 'MEMORY.md',
+            body: '# Task Group: demo\nscope: demo\n### rollout_summary_files\n- rollout_summaries/demo.md (cwd=/demo)',
+          },
+          { name: 'topic-2026-06-18.md', body: '我喜欢桔梗' },
+        ],
+  )
   assert.deepEqual(
     notes.map((n) => n.text),
     ['我喜欢桔梗'],
   )
   await run({
     op: 'importNotes',
-    source: 'Codex',
+    source,
     person,
     notes: [
       ...notes.map(({ text, original, day, fileIndex, line }) => ({
@@ -710,6 +740,7 @@ test('隔离 HTTP 服务核对导入项停用、显式启用、暂停、会话�
     ],
   })
   const original = state().memories[0]
+  assert.equal(original.origin, source + ' · 2026-06-18')
   assert.deepEqual(original.importBatch?.position, { fileNumber: 2, line: 1 })
   assert.equal(state().memories[1].importBatch?.position?.line, 519732)
   async function verify(included: boolean) {
@@ -728,7 +759,7 @@ test('隔离 HTTP 服务核对导入项停用、显式启用、暂停、会话�
     if (included) assert.match(sent[0].content, /导入资料.*"我喜欢桔梗"/)
     assert.doesNotMatch(
       JSON.stringify(requests.at(-1)),
-      /Codex|2026-06-18|紫藤|importBatch|fileNumber|519732|scope: demo|rollout_|cwd=|topic-/,
+      /Codex|OpenClaw|2026-06-18|紫藤|importBatch|fileNumber|519732|scope: demo|rollout_|cwd=|topic-|Session Key|仅作日志续行|user: 示例|demo\.md/,
     )
   }
   await verify(false)
@@ -743,7 +774,7 @@ test('隔离 HTTP 服务核对导入项停用、显式启用、暂停、会话�
   await verify(true)
   await run({ op: 'person', id: state().people[1].id })
   await verify(false)
-})
+}
 
 test('长笔记仍只允许本角色一次核对或导入 120 条，超限与角色错配零写入', async (t) => {
   const h = fixture(t)
