@@ -1,5 +1,14 @@
 import assert from 'node:assert/strict'
-import { linkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import test, { type TestContext } from 'node:test'
@@ -44,7 +53,10 @@ test(
       ['', 'SU7 Companion', '洄语 Huiyu', 'local.su7.companion'],
     )
     const f = fixture(t)
+    const marker = join(f.dir, '.huiyu-trial')
+    assert.equal(existsSync(f.dir), false)
     assert.equal(f.launch(), f.dir)
+    assert.equal(readFileSync(marker, 'utf8'), 'abcd12345678')
     assert.equal(f.paths.userData, f.dir)
     assert.equal(f.paths.sessionData, f.dir)
     assert.equal(f.name(), 'Huiyu Trial abcd12345678')
@@ -52,6 +64,7 @@ test(
     writeFileSync(file, '试用')
     assert.notEqual(f.launch('12345678abcd'), f.dir)
     assert.equal(f.launch(), f.dir)
+    assert.equal(readFileSync(marker, 'utf8'), 'abcd12345678')
     assert.equal(readFileSync(file, 'utf8'), '试用')
     assert.equal(readFileSync(f.data, 'utf8'), '对照')
   },

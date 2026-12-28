@@ -65,11 +65,14 @@ try {
   for (const [name, body] of samples) writeFileSync(join(notes, name), body)
   copyFileSync(join(work, 'docs/TRIAL.md'), join(kit, '从这里开始.txt'))
   writeFileSync(join(kit, 'commit.txt'), head + '\n')
+  const record = { gitCommit: head, trialId: id, asarSha256: hash(join(app, asar)), zipSha256: hash(zip) }
+  writeFileSync(join(kit, 'build.json'), JSON.stringify(record, null, 2) + '\n')
   const files = [
     'Huiyu-Trial-' + id + '.zip',
     '洄语试用.app/' + asar,
     '从这里开始.txt',
     'commit.txt',
+    'build.json',
     ...samples.map(([file]) => '合成笔记/' + file),
   ]
   const sums = files.map((file) => hash(join(kit, file)) + '  ' + file).join('\n') + '\n'

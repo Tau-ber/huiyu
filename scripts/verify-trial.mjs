@@ -2,6 +2,7 @@
 import { electron, quietStatus } from './quiet-electron.mjs'
 import { samples } from './trial-samples.mjs'
 import { execFileSync } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import assert from 'node:assert/strict'
@@ -12,6 +13,15 @@ const id = head.slice(0, 12)
 const kit = join(root, 'release', '团队验收', '本机试用-' + id, '试用')
 assert.equal(readFileSync(join(kit, 'commit.txt'), 'utf8').trim(), head)
 const bundle = join(kit, '洄语试用.app')
+const hash = (path) => createHash('sha256').update(readFileSync(path)).digest('hex')
+const build = JSON.parse(readFileSync(join(kit, 'build.json'), 'utf8'))
+assert.deepEqual(build, {
+  gitCommit: head,
+  trialId: id,
+  asarSha256: hash(join(bundle, 'Contents/Resources/app.asar')),
+  zipSha256: hash(join(kit, 'Huiyu-Trial-' + id + '.zip')),
+})
+console.log('通过 · 提交、试用标识和两份文件摘要分别核对', JSON.stringify(build))
 execFileSync('/usr/bin/codesign', ['--verify', '--deep', '--strict', bundle])
 const executablePath = join(bundle, 'Contents/MacOS/Huiyu')
 const files = samples.map(([name, body]) => {
