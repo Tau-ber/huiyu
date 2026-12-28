@@ -1,5 +1,6 @@
 // Read-only checks for already built releases. No app launch, extraction to disk or network.
 import { archiveName, productFor } from './artifacts.ts'
+import { bundleId } from '../src/shared/brand.ts'
 import { checkRuntimeNotices, frontendNotices } from './notices.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
@@ -247,14 +248,14 @@ for (const kind of ['mac', 'win']) {
     if (!snapshot) {
       assert.equal(plist('CFBundleExecutable'), productName)
       assert.equal(plist('CFBundleDisplayName'), productName)
-      assert.equal(plist('CFBundleIdentifier'), 'local.su7.companion')
+      assert.equal(plist('CFBundleIdentifier'), bundleId)
       const manifest = JSON.parse(
         execFileSync('/usr/bin/plutil', ['-convert', 'json', '-o', '-', join(app, 'Contents/Info.plist')], {
           encoding: 'utf8',
         }),
       )
       assert.ok(!manifest.LSUIElement && !manifest.LSBackgroundOnly, '成品不能使用隐藏测试进程的启动策略')
-      console.log('正式应用标识与普通窗口启动策略通过')
+      console.log('应用标识与普通窗口启动策略通过', bundleId)
     }
     const icon = plist('CFBundleIconFile')
     assert.equal(posix.basename(icon), icon)

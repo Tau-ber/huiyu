@@ -125,6 +125,8 @@ function options(config) {
   if (config.env?.SU7_TEST_DIR) assert.equal(config.env.SU7_TEST_DIR, profile)
   assert.ok(args.every((a) => a.startsWith(suffix) || a === '.' || a === '--disable-background-networking'))
   if (!keys.has(profile)) keys.set(profile, randomBytes(32).toString('hex'))
+  const trial = config.env?.SU7_TRIAL_ID
+  if (trial) assert.ok(mac && config.executablePath && /^[a-f0-9]{12}$/.test(trial))
   // Chromium checks parent backup metadata when closing disk caches on
   // macOS. Keep those caches in OS scratch space, separate from the app's
   // test database, which must still live in the checked .tmp profile.
@@ -141,6 +143,7 @@ function options(config) {
     APPDATA: profile,
     LOCALAPPDATA: profile,
     SU7_TEST_DIR: profile,
+    ...(trial ? { SU7_TRIAL_ID: trial } : {}),
     ...(mac ? { SU7_TEST_SESSION: sessionDirs.get(profile) } : {}),
     SU7_FIXTURE_KEY: keys.get(profile),
     ...(process.platform === 'win32'
@@ -205,11 +208,15 @@ export const electron = {
     try {
       const page = await app.firstWindow({ timeout: settings.timeout })
       await quietStatus(app)
-      assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), settings.env.SU7_TEST_DIR)
+      const trial = settings.env.SU7_TRIAL_ID
+      const expected = trial
+        ? join(settings.env.SU7_TEST_DIR, 'Huiyu Trial ' + trial)
+        : settings.env.SU7_TEST_DIR
+      assert.equal(await app.evaluate(({ app }) => app.getPath('userData')), expected)
       if (mac)
         assert.equal(
           await app.evaluate(({ app }) => app.getPath('sessionData')),
-          settings.env.SU7_TEST_SESSION,
+          trial ? expected : settings.env.SU7_TEST_SESSION,
         )
       const virtualIO = () => {
         Object.defineProperty(navigator, 'clipboard', {

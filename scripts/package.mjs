@@ -1,4 +1,5 @@
 import { archiveName, productFor } from './artifacts.ts'
+import { bundleId } from '../src/shared/brand.ts'
 import { checkRuntimeNotices, frontendNotices, runtimeFiles } from './notices.ts'
 import { packager } from '@electron/packager'
 import { execFileSync } from 'node:child_process'
@@ -41,7 +42,7 @@ async function build(dir, platform, arch) {
     electronVersion,
     download: { checksums, mirrorOptions },
     name: productName,
-    appBundleId: 'local.su7.companion',
+    appBundleId: bundleId,
     appVersion: version,
     win32metadata: { CompanyName: productName },
     icon: existsSync(icon) ? icon : undefined,

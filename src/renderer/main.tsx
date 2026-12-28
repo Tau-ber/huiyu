@@ -41,6 +41,7 @@ import './style.css'
 import './upgrade.css'
 import './control.css'
 
+document.title = displayName
 const BondPanel = lazy(() => import('./BondPanel').then((m) => ({ default: m.BondPanel })))
 const ArchivePanel = lazy(() => import('./Archive').then((m) => ({ default: m.ArchivePanel })))
 const Resume = lazy(() => import('./Resume'))

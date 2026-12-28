@@ -27,6 +27,13 @@ if (
   throw new Error('需要隔离测试目录')
 }
 if (process.platform === 'darwin') {
+  // Test direct launch after Chromium has already been isolated at process start.
+  if (process.env.SU7_TRIAL_ID) {
+    if (!/^[a-f0-9]{12}$/.test(process.env.SU7_TRIAL_ID) || !config.packaged) stop('试用标识不正确')
+    app.setPath('appData', profile)
+    if (app.getPath('appData') !== profile) stop('试用资料目录不正确')
+    app.commandLine.removeSwitch('user-data-dir')
+  }
   const path = process.env.SU7_TEST_SESSION
   if (!path || path !== realpathSync(path) || !/^su7-companion-session-\w{6}$/.test(basename(path)))
     throw new Error('需要独立的临时页面缓存目录')
