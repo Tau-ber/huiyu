@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { FileArrowUp, ArrowCounterClockwise, Files } from '@phosphor-icons/react'
 import {
@@ -9,6 +9,7 @@ import {
   maxNotes,
   notePositionLabel,
   type Batch,
+  type NoteTarget,
   parseNotes,
   sources,
   type NoteSource,
@@ -19,32 +20,78 @@ import { NotePreview, useNoteChoice, type PreviewData, type Submission } from '.
 import { keepAfterAppend, remainingNotes } from '../shared/note-index'
 import './note-import.css'
 
-function BatchOrigins({ id, current }: { id: string; current?: string }) {
+type Locate = { onLocate: (target: NoteTarget) => boolean }
+
+function BatchOrigins({
+  id,
+  current,
+  onLocate,
+  close,
+  disabled,
+}: Locate & { id: string; current?: string; close: () => void; disabled?: boolean }) {
   const { s } = useApp()
+  const prefix = useId()
+  const [search, setSearch] = useState('')
+  const query = search.trim().toLowerCase()
+  const rows = useMemo(() => s.memories.filter((m) => m.importBatch?.id === id), [s.memories, id])
+  const matches = query
+    ? rows.filter((m) =>
+        [m.text, m.origin, notePositionLabel(m.importBatch?.position)].some((value) =>
+          value?.toLowerCase().includes(query),
+        ),
+      )
+    : rows
   const active = useRef<HTMLLIElement>(null)
   useEffect(() => {
     const frame = requestAnimationFrame(() => active.current?.scrollIntoView({ block: 'center' }))
     return () => cancelAnimationFrame(frame)
-  }, [current])
+  }, [current, query])
   return (
-    <ul className="note-origins" aria-label="本批记忆来源" tabIndex={0}>
-      {s.memories
-        .filter((m) => m.importBatch?.id === id)
-        .map((m) => (
+    <>
+      {(rows.length > 8 || search) && (
+        <div className="row note-find">
+          <input
+            type="search"
+            aria-label="查找本批记忆"
+            placeholder="查找正文、来源或行号"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+          />
+          <small role="status">
+            {matches.length} / {rows.length} 条
+          </small>
+        </div>
+      )}
+      <ul className="note-origins" aria-label="本批记忆来源" tabIndex={0}>
+        {matches.map((m) => (
           <li key={m.id} ref={m.id === current ? active : undefined} aria-current={m.id === current}>
             <small>
               {m.id === current && '当前条目 · '}
               {m.origin} · {notePositionLabel(m.importBatch?.position)}
               {m.importBatch?.changed && ' · 已改动'}
             </small>
-            <div>{m.text}</div>
+            <div id={prefix + m.id}>{m.text}</div>
+            <span className="note-locate">
+              {m.enabled ? '已启用' : '已停用'}
+              <button
+                disabled={disabled}
+                aria-describedby={prefix + m.id}
+                onClick={() => {
+                  if (onLocate({ person: s.person, batch: id, id: m.id })) close()
+                }}
+              >
+                定位记忆
+              </button>
+            </span>
           </li>
         ))}
-    </ul>
+        {!matches.length && <li>{rows.length ? '本批没有匹配的记忆。' : '本批记忆已移除。'}</li>}
+      </ul>
+    </>
   )
 }
 
-export function NoteBatchLink({ batch, current }: { batch: Batch; current: string }) {
+export function NoteBatchLink({ batch, current, onLocate }: Locate & { batch: Batch; current: string }) {
   const [open, show] = useState(false)
   return (
     <>
@@ -58,7 +105,7 @@ export function NoteBatchLink({ batch, current }: { batch: Batch; current: strin
               导入于 {new Date(batch.at).toLocaleString('zh-CN', { hour12: false })} ·
               仅显示本批仍保留的记忆
             </small>
-            <BatchOrigins id={batch.id} current={current} />
+            <BatchOrigins id={batch.id} current={current} onLocate={onLocate} close={() => show(false)} />
             <small>文件按本次选择和追加的顺序编号。行号指向导入时的笔记，列表显示当前正文。</small>
           </Modal>,
           document.body,
@@ -67,7 +114,7 @@ export function NoteBatchLink({ batch, current }: { batch: Batch; current: strin
   )
 }
 
-export function NoteImport() {
+export function NoteImport({ onLocate }: Locate) {
   const [open, show] = useState(false)
   return (
     <>
@@ -75,13 +122,13 @@ export function NoteImport() {
         <FileArrowUp />
         导入笔记
       </button>
-      {open && createPortal(<NoteDialog close={() => show(false)} />, document.body)}
+      {open && createPortal(<NoteDialog close={() => show(false)} onLocate={onLocate} />, document.body)}
     </>
   )
 }
 
 type Selection = PreviewData & { count: number; bytes: number }
-function NoteDialog({ close }: { close: () => void }) {
+function NoteDialog({ close, onLocate }: Locate & { close: () => void }) {
   const { s, run } = useApp()
   const person = s.person
   const role = s.people.find((p) => p.id === person)!
@@ -351,7 +398,19 @@ function NoteDialog({ close }: { close: () => void }) {
                   </button>
                 )}
               </div>
-              {expanded === id && <BatchOrigins id={id} />}
+              {expanded === id && (
+                <>
+                  {data && (
+                    <small>还有 {data.notes.length} 条待核对。请先继续核对，完成后再定位记忆。</small>
+                  )}
+                  <BatchOrigins
+                    id={id}
+                    disabled={busy || !!undo || !!data}
+                    close={close}
+                    onLocate={(target) => !lock.current && !busy && !undo && !data && onLocate(target)}
+                  />
+                </>
+              )}
               {id === undo && (
                 <>
                   <ol className="note-removals" aria-label="将移除的记忆">

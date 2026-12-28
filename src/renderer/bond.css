@@ -57,6 +57,12 @@
   border-bottom: 1px solid var(--line);
   padding: 9px 0 11px;
 }
+.bond .memory[role='group'] {
+  outline: 2px solid var(--green);
+  border-radius: 10px;
+  padding: 10px;
+  margin: 3px;
+}
 .bond .memory .row {
   gap: 4px;
 }

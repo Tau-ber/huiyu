@@ -1,7 +1,21 @@
 import test from 'node:test'
 import { indexNotes, keepAfterAppend, remainingNotes } from '../src/shared/note-index'
 import assert from 'node:assert/strict'
-import { parseNotes, noteProblem, noteOrigin, acceptsNote, sources } from '../src/shared/notes'
+import { batchMemory, parseNotes, noteProblem, noteOrigin, acceptsNote, sources } from '../src/shared/notes'
+
+test('从批次定位只认当前角色、原批次与条目，失效时不回退到同文或同位置', () => {
+  const target = { person: 'a', batch: 'first', id: 'one' }
+  const importBatch = { id: 'first', at: 1, changed: false, position: { fileNumber: 1, line: 2 } }
+  const item = { id: 'one', text: '晨读', enabled: false, importBatch }
+  const other = { ...item, id: 'two' }
+  const state = { person: 'a', memories: [other, item] }
+  assert.equal(batchMemory(state, target), item)
+  assert.equal(batchMemory({ ...state, person: 'b' }, target), undefined)
+  assert.equal(batchMemory({ ...state, memories: [other] }, target), undefined)
+  assert.equal(batchMemory(state, { ...target, batch: 'second' }), undefined)
+  const revised = { ...item, text: '晚读', importBatch: { ...importBatch, changed: true } }
+  assert.equal(batchMemory({ ...state, memories: [revised] }, target), revised)
+})
 
 test('续批只移除已确认的位置，保留未勾选的改稿、未核对行和整份文件的新来源', () => {
   const file = { name: 'MEMORY.md', body: '# 2026-06-18\n晨读\n练字\n散步' }

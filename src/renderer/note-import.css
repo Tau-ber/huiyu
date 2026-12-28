@@ -156,6 +156,14 @@ dialog[aria-label='导入记忆笔记'] .note-scroll {
   font-size: 13px;
   white-space: nowrap;
 }
+.note-find small {
+  flex: none;
+  white-space: nowrap;
+}
+.note-find input {
+  flex: 1;
+  min-width: 0;
+}
 .note-origins {
   list-style: none;
   overflow: auto;
@@ -169,6 +177,23 @@ dialog[aria-label='导入记忆笔记'] .note-scroll {
 }
 .note-origins li {
   padding: 9px 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+}
+.note-locate {
+  grid-area: 1 / 2 / 3;
+  display: grid;
+  place-items: center;
+  align-self: center;
+  color: var(--soft);
+  font-size: 12px;
+}
+.note-locate button {
+  color: var(--green);
+  padding: 3px 7px;
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .note-origins li[aria-current='true'] {
   border-left: 3px solid var(--green);

@@ -1,7 +1,7 @@
 import { NoteBatchLink, NoteImport } from './NoteImport'
 import { Trial } from './Trial'
 import { FollowSetting } from './TurnInfo'
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   Check,
@@ -12,7 +12,7 @@ import {
   Trash,
 } from '@phosphor-icons/react'
 import { context, type Memory } from '../shared/api'
-import { noteOrigin, notePositionLabel } from '../shared/notes'
+import { batchMemory, noteOrigin, notePositionLabel, type NoteTarget } from '../shared/notes'
 import {
   categories,
   recallPlan,
@@ -96,6 +96,30 @@ export function BondPanel({
   const [saving, setSaving] = useState(false)
   const [choice, setChoice] = useState<{ draft: Draft; existing: Memory[] }>()
   const [shown, setShown] = useState(40)
+  const [target, setTarget] = useState<NoteTarget>()
+  const card = useRef<HTMLDivElement>(null)
+  const located = target && batchMemory(s, target)
+  function locateNote(item: NoteTarget) {
+    if (!batchMemory(s, item)) {
+      toast('这条记忆已不在当前角色的导入记录中。')
+      return false
+    }
+    setTarget(item)
+    return true
+  }
+  useEffect(() => {
+    if (target && !located) setTarget(undefined)
+  }, [target, located])
+  useEffect(() => {
+    if (!target) return
+    // Wait for the native dialog to finish restoring focus to its opener.
+    const frame = requestAnimationFrame(() => {
+      if (document.querySelector('dialog[open]')) return
+      card.current?.focus({ preventScroll: true })
+      card.current?.scrollIntoView({ block: 'nearest' })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [target])
   const [pendingCount, showPending] = useState(20)
   const [previewCount, showPreview] = useState(40)
   const plan = useMemo(
@@ -110,12 +134,15 @@ export function BondPanel({
   }
   const blocked = owner.paused || !!room.omitMemory
   const canRecall = new Set(next.memories.map((m) => m.id))
-  const matches = memories
-    .filter(
-      (m) =>
-        (!filter || filter === m.category) && m.text.toLowerCase().includes(search.trim().toLowerCase()),
-    )
-    .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.updated ?? 0) - (a.updated ?? 0))
+  const matches = located
+    ? [located]
+    : memories
+        .filter(
+          (m) =>
+            (!filter || filter === m.category) &&
+            m.text.toLowerCase().includes(search.trim().toLowerCase()),
+        )
+        .sort((a, b) => Number(!!b.pinned) - Number(!!a.pinned) || (b.updated ?? 0) - (a.updated ?? 0))
   const milestones = memories
     .filter((m) => m.category === '共同经历')
     .sort((a, b) => (b.updated ?? 0) - (a.updated ?? 0))
@@ -167,8 +194,11 @@ export function BondPanel({
             : '已保存到「' + owner.name + '」的长期记忆。',
         )
         setDraft(null)
-        setFilter('')
-        setSearch('')
+        if (!located || d.id !== located.id) {
+          setTarget(undefined)
+          setFilter('')
+          setSearch('')
+        }
         setTab(tab === '足迹' ? '足迹' : '记忆')
       }
     } finally {
@@ -314,42 +344,58 @@ export function BondPanel({
                   : '「' + owner.name + '」的陪伴与编程模式共享这些记忆。'}
               </small>
               <div className="row note-tools">
-                <button className="outline" onClick={() => setDraft(fresh('', filter))}>
+                <button className="outline" onClick={() => setDraft(fresh('', located ? '' : filter))}>
                   <Plus />
                   添加记忆
                 </button>
-                <NoteImport key={person} />
+                <NoteImport key={person} onLocate={locateNote} />
               </div>
-              {memories.length > 0 && (
-                <div className="row">
-                  <input
-                    type="search"
-                    aria-label="搜索记忆"
-                    placeholder="查找记忆"
-                    value={search}
-                    onChange={(e) => {
-                      setSearch(e.target.value)
-                      setShown(40)
-                    }}
-                  />
-                  <select
-                    aria-label="筛选分类"
-                    value={filter}
-                    onChange={(e) => {
-                      setFilter(e.target.value)
-                      setShown(40)
-                    }}
-                  >
-                    <option value="">全部分类</option>
-                    {categories.map((item) => (
-                      <option key={item}>{item}</option>
-                    ))}
-                  </select>
+              {located ? (
+                <div className="row spread">
+                  <strong>已定位到导入记忆</strong>
+                  <button className="bond-link" onClick={() => setTarget(undefined)}>
+                    返回原列表
+                  </button>
                 </div>
+              ) : (
+                memories.length > 0 && (
+                  <div className="row">
+                    <input
+                      type="search"
+                      aria-label="搜索记忆"
+                      placeholder="查找记忆"
+                      value={search}
+                      onChange={(e) => {
+                        setSearch(e.target.value)
+                        setShown(40)
+                      }}
+                    />
+                    <select
+                      aria-label="筛选分类"
+                      value={filter}
+                      onChange={(e) => {
+                        setFilter(e.target.value)
+                        setShown(40)
+                      }}
+                    >
+                      <option value="">全部分类</option>
+                      {categories.map((item) => (
+                        <option key={item}>{item}</option>
+                      ))}
+                    </select>
+                  </div>
+                )
               )}
               <div className="bond-list">
                 {matches.slice(0, shown).map((m) => (
-                  <div key={m.id} className="memory">
+                  <div
+                    key={m.id}
+                    className="memory"
+                    ref={located ? card : undefined}
+                    role={located ? 'group' : undefined}
+                    aria-label={located ? '已定位的记忆' : undefined}
+                    tabIndex={located ? -1 : undefined}
+                  >
                     <div className="row">
                       <input
                         type="checkbox"
@@ -405,7 +451,9 @@ export function BondPanel({
                           {notePositionLabel(m.importBatch?.position)}
                           {m.importBatch?.changed && ' · 已改动'}
                         </small>
-                        {m.importBatch && <NoteBatchLink batch={m.importBatch} current={m.id} />}
+                        {m.importBatch && (
+                          <NoteBatchLink batch={m.importBatch} current={m.id} onLocate={locateNote} />
+                        )}
                       </div>
                     )}
                     <div className="raw">{m.text}</div>

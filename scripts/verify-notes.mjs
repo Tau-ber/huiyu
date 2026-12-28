@@ -186,6 +186,7 @@ async function verifyContinueBatches() {
   assert.doesNotMatch(await details.innerText(), /行程/)
   await click('记忆')
   console.log('通过 · 同窗 120、120、1 条，重启逐条核对顺序、三批来源和原行号，默认停用不召回，角色隔离')
+  const toggled = await verifyLocate(saved)
   await page.getByLabel('搜索记忆').fill('行程 121')
   await mem('行程 121').getByTitle('编辑记忆').click()
   await q('.bond-editor textarea').fill('保留改后记录')
@@ -197,7 +198,7 @@ async function verifyContinueBatches() {
   let left = (await snapshot()).memories
   for (const i of [1, 2, 0]) {
     const removing = left.filter((m) => m.importBatch.id === batches[i] && !m.importBatch.changed)
-    assert.equal(removing.length, [120, 119, 1][i])
+    assert.equal(removing.length, [120, 118, 1][i])
     const row = panel()
       .locator('.note-row')
       .filter({ hasText: removing.at(-1).text })
@@ -218,12 +219,182 @@ async function verifyContinueBatches() {
   await app.close()
   await launch()
   await open()
-  assert.deepEqual((await snapshot()).memories, [kept])
-  await mem('保留改后记录').getByTitle('删除记忆').click()
-  await click('确认')
-  await mem('保留改后记录').waitFor({ state: 'hidden' })
+  assert.deepEqual((await snapshot()).memories, [kept, toggled])
+  for (const m of [kept, toggled]) {
+    await mem(m.text).getByTitle('删除记忆').click()
+    await click('确认')
+    await mem(m.text).waitFor({ state: 'hidden' })
+  }
   assert.deepEqual((await snapshot()).memories, [])
-  console.log('通过 · 先撤中批 119 条，再撤末批 1 条和首批 120 条，重启仅留后改的第 121 条')
+  console.log(
+    '通过 · 先撤中批 118 条，再撤末批 1 条和首批 120 条，重启仅留改写的第 121 条和切换过的第 199 条',
+  )
+}
+
+async function verifyLocate(saved) {
+  const target = saved[198]
+  assert.equal(target.text, '行程 199')
+  assert.equal(target.origin, 'Claude Code · 2026-06-20')
+  assert.deepEqual(target.importBatch.position, { fileNumber: 3, line: 46 })
+  const search = page.getByLabel('搜索记忆')
+  const category = page.getByLabel('筛选分类')
+  assert.equal(await q('.bond .memory').count(), 40)
+  assert.equal(await mem('行程 199').count(), 0)
+  await search.fill('未匹配的文字')
+  await category.selectOption('称呼')
+  assert.equal(await q('.bond .memory').count(), 0)
+  await start()
+  await click('导入记录 · 3')
+  const middle = panel().locator('.note-row').filter({ hasText: '行程 240' })
+  await middle.getByText('查看来源').click()
+  const row = panel().locator('.note-origins li').filter({ hasText: '行程 199' })
+
+  const find = page.getByLabel('查找本批记忆')
+  await shot('batch-full', 720, 550)
+  await find.fill('无匹配行')
+  await visible(panel().getByText('本批没有匹配的记忆。'))
+  assert.equal(await named('定位记忆').count(), 0)
+  await find.fill('claude code')
+  assert.equal(await named('定位记忆').count(), 80)
+  await find.fill('第 46 行')
+  await visible(row)
+  assert.match(await row.innerText(), /Claude Code · 2026-06-20 · 本批文件 3 · 第 46 行/)
+  await visible(row.getByText('已停用'))
+  await shot('middle', 1100, 810)
+  await row.getByText('定位记忆').click()
+  const located = page.getByRole('group', { name: '已定位的记忆' })
+  const check = async (m) => {
+    await visible(located)
+    await page.waitForFunction(() => document.activeElement?.matches('.bond .memory'))
+    assert.deepEqual(await q('.bond .memory .raw').allTextContents(), [m.text])
+    const text = await located.innerText()
+    assert.match(text, /Claude Code/)
+    assert.ok(text.includes('本批文件 3 · 第 ' + m.importBatch.position.line + ' 行'))
+    assert.match(text, /已停用/)
+    assert.deepEqual((await snapshot()).memories, saved)
+  }
+  await check(target)
+  if (process.env.SU7_SHOTS) await page.screenshot({ path: '.tmp/notes-focus.png', scale: 'css' })
+  await page.keyboard.press('Tab')
+  assert.ok(await located.getByLabel('启用此记忆').evaluate((el) => el === document.activeElement))
+  // Same card and a neighbour via the reverse link, without changing either one.
+  for (const m of [target, saved[199], target]) {
+    await click('查看本批')
+    await find.fill(m.text)
+    await click('定位记忆')
+    await check(m)
+  }
+  let kept
+  for (const enabled of [true, false]) {
+    await toggle('启用此记忆', enabled)
+    const { memories } = await snapshot()
+    assert.deepEqual(
+      memories.filter((m) => m.id !== target.id),
+      saved.filter((m) => m.id !== target.id),
+    )
+    kept = memories.find((m) => m.id === target.id)
+    assert.equal(kept.enabled, enabled)
+    assert.deepEqual(kept.importBatch, { ...target.importBatch, changed: true })
+    await click('下次请求')
+    assert.deepEqual(
+      await q('.bond-options .why-recall .raw').allTextContents(),
+      enabled ? [target.text] : [],
+    )
+    const system = await q('.bond details').first().locator('p.raw').textContent()
+    assert.deepEqual(system.match(/行程 \d+/g) ?? [], enabled ? [target.text] : [])
+    if (process.env.SU7_SHOTS)
+      await page.screenshot({ path: enabled ? '.tmp/notes-on.png' : '.tmp/notes-off.png', scale: 'css' })
+    await click('记忆')
+    await visible(located)
+  }
+  await click('返回原列表')
+  assert.equal(await search.inputValue(), '未匹配的文字')
+  assert.equal(await category.inputValue(), '称呼')
+  assert.equal(await q('.bond .memory').count(), 0)
+  await category.selectOption('')
+  console.log(
+    '通过 · 从中批穿过搜索、分类和首屏限制定位，往返同批不写入，单条启停与下次请求一致，返回恢复筛选',
+  )
+  return kept
+}
+
+async function verifyLocatedConflict() {
+  const old = '我喜欢杨梅'
+  const target = '我讨厌杨梅'
+  await click('添加记忆')
+  await q('.bond-editor textarea').fill(old)
+  await click('保存记忆')
+  await visible(mem(old).getByRole('checkbox', { name: '启用此记忆', checked: true }))
+  await start()
+  await upload(['MEMORY.md', target])
+  await visible(panel().getByText('可能冲突 · ' + old, { exact: true }))
+  await choose(1).check()
+  await accept(1)
+  const before = (await snapshot()).memories
+  assert.ok(before[0].enabled && !before[1].enabled && !before[1].importBatch.changed)
+  await click('完成')
+  await mem(target).getByText('查看本批').click()
+  await page
+    .getByRole('dialog', { name: '本批来源' })
+    .locator('.note-origins li')
+    .filter({ hasText: target })
+    .getByRole('button', { name: '定位记忆', exact: true })
+    .click()
+  const located = page.getByRole('group', { name: '已定位的记忆' })
+  const enable = mem(target).getByLabel('启用此记忆')
+  const clash = page.getByRole('dialog', { name: '核对已有记忆' })
+  await visible(located)
+  assert.deepEqual(await q('.bond .memory .raw').allTextContents(), [target])
+  assert.deepEqual((await snapshot()).memories, before)
+  await enable.click()
+  await visible(clash)
+  assert.deepEqual(await clash.locator('.compare-list .raw').allTextContents(), [old, target])
+  if (process.env.SU7_SHOTS) {
+    await q('.toast').waitFor({ state: 'hidden' })
+    await page.screenshot({ path: '.tmp/notes-clash.png', scale: 'css' })
+  }
+  await click('取消')
+  await clash.waitFor({ state: 'hidden' })
+  await visible(located)
+  assert.ok(!(await enable.isChecked()))
+  assert.deepEqual((await snapshot()).memories, before)
+  await close()
+  await q('.person').nth(1).click()
+  await visible(q('.who').getByText('澄海'))
+  await open()
+  assert.equal(await q('.bond .memory').count(), 0)
+  await start()
+  await click('导入记录 · 0')
+  await visible(panel().getByText('这个角色还没有保留的导入记录。'))
+  await click('完成')
+  await close()
+  await q('.person').first().click()
+  await visible(q('.who').getByText('白龙星遥'))
+  await open()
+  assert.equal(await located.count(), 0)
+  await mem(target).getByText('查看本批').click()
+  await click('定位记忆')
+  await visible(located)
+  await enable.click()
+  await click('保存并停用旧项')
+  await visible(mem(target).getByText(/下次会带入/))
+  await visible(located)
+  const retired = { ...before[0], enabled: false }
+  assert.deepEqual((await snapshot()).memories, [
+    retired,
+    { ...before[1], enabled: true, importBatch: { ...before[1].importBatch, changed: true } },
+  ])
+  await mem(target).getByTitle('删除记忆').click()
+  await click('确认')
+  await visible(mem(old).getByText('已停用', { exact: true }))
+  assert.equal(await located.count(), 0)
+  assert.equal(await named('返回原列表').count(), 0)
+  assert.deepEqual((await snapshot()).memories, [retired])
+  await mem(old).getByTitle('删除记忆').click()
+  await click('确认')
+  await mem(old).waitFor({ state: 'hidden' })
+  assert.deepEqual((await snapshot()).memories, [])
+  console.log('通过 · 定位后取消冲突不写入，明确确认才停用旧项，删除定位项后回到原列表')
 }
 
 async function verifyPendingDraft() {
@@ -251,6 +422,10 @@ async function verifyPendingDraft() {
   await panel().getByLabel('第 2 条内容').fill('稍后保存的改稿')
   await ready()
   await accept(1)
+  await click('查看来源')
+  assert.ok(await named('定位记忆').isDisabled())
+  await visible(panel().getByText(/还有 121 条待核对/))
+  await shot('guard', 720, 550)
   await click('继续核对 121 条')
   await segment()
   assert.equal(await panel().locator('#body-0').innerText(), '稍后保存的改稿')
@@ -1598,6 +1773,7 @@ try {
   const original = await snapshot()
   await open()
   await verifyContinueBatches()
+  await verifyLocatedConflict()
   await verifyPendingDraft()
   await verifyUnderlinedRules()
   await verifyAppendSources()
