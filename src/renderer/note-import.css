@@ -270,3 +270,43 @@ dialog[aria-label='导入记忆笔记'] .note-scroll {
   min-width: 0;
   flex: 1;
 }
+.note-lookup {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.note-lookup > :not(.note-origins) {
+  flex: none;
+}
+.note-lookup .note-origins {
+  flex: 1 1 auto;
+  max-height: min(44vh, 365px);
+  min-height: 82px;
+}
+.note-lookup .note-locate {
+  grid-row: 1/4;
+}
+.note-imported {
+  font-size: 12px;
+  color: var(--soft);
+  margin-top: 3px;
+}
+.note-origin-fields {
+  display: grid;
+  grid-template-columns: 1.15fr 1.35fr 1fr 0.8fr;
+  gap: 10px;
+}
+.note-origin-fields label {
+  min-width: 0;
+  color: var(--soft);
+  font-size: 13px;
+}
+.note-origin-fields :is(input, select) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  color: var(--ink);
+  padding: 6px;
+  margin-top: 4px;
+}

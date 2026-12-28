@@ -1,3 +1,4 @@
+import type { OriginTarget } from './NoteOrigins'
 import { NoteBatchLink, NoteImport } from './NoteImport'
 import { Trial } from './Trial'
 import { FollowSetting } from './TurnInfo'
@@ -6,13 +7,14 @@ import {
   ArrowRight,
   Check,
   ClockCounterClockwise,
+  FileArrowUp,
   PencilSimple,
   Plus,
   PushPin,
   Trash,
 } from '@phosphor-icons/react'
 import { context, type Memory } from '../shared/api'
-import { batchMemory, noteOrigin, notePositionLabel, type NoteTarget } from '../shared/notes'
+import { batchMemory, noteOrigin, notePositionLabel } from '../shared/notes'
 import {
   categories,
   recallPlan,
@@ -96,15 +98,19 @@ export function BondPanel({
   const [saving, setSaving] = useState(false)
   const [choice, setChoice] = useState<{ draft: Draft; existing: Memory[] }>()
   const [shown, setShown] = useState(40)
-  const [target, setTarget] = useState<NoteTarget>()
+  // Keep the dialog mounted even when undo removes the located card.
+  const [importing, setImporting] = useState<{ resume?: OriginTarget }>()
+  const [target, setTarget] = useState<OriginTarget>()
   const card = useRef<HTMLDivElement>(null)
   const located = target && batchMemory(s, target)
-  function locateNote(item: NoteTarget) {
-    if (!batchMemory(s, item)) {
+  function locateNote(item: OriginTarget) {
+    const next = batchMemory(s, item)
+    if (!next) {
       toast('这条记忆已不在当前角色的导入记录中。')
       return false
     }
-    setTarget(item)
+    // Reopening this exact card through its batch should retain the way back.
+    setTarget(!item.query && next === located ? { ...item, query: target?.query } : item)
     return true
   }
   useEffect(() => {
@@ -348,11 +354,28 @@ export function BondPanel({
                   <Plus />
                   添加记忆
                 </button>
-                <NoteImport key={person} onLocate={locateNote} />
+                <button className="outline" onClick={() => setImporting({})}>
+                  <FileArrowUp />
+                  导入笔记
+                </button>
+                {importing && (
+                  <NoteImport
+                    key={person}
+                    onLocate={locateNote}
+                    resume={importing.resume}
+                    close={() => setImporting(undefined)}
+                  />
+                )}
               </div>
               {located ? (
                 <div className="row spread">
-                  <strong>已定位到导入记忆</strong>
+                  {target?.query ? (
+                    <button className="bond-link" onClick={() => setImporting({ resume: target })}>
+                      返回查找结果
+                    </button>
+                  ) : (
+                    <strong>已定位到导入记忆</strong>
+                  )}
                   <button className="bond-link" onClick={() => setTarget(undefined)}>
                     返回原列表
                   </button>

@@ -1,6 +1,6 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { FileArrowUp, ArrowCounterClockwise, Files } from '@phosphor-icons/react'
+import { ArrowCounterClockwise, Files } from '@phosphor-icons/react'
 import {
   acceptsNote,
   examples,
@@ -9,7 +9,6 @@ import {
   maxNotes,
   notePositionLabel,
   type Batch,
-  type NoteTarget,
   parseNotes,
   sources,
   type NoteSource,
@@ -18,9 +17,8 @@ import { Modal, useApp } from './ui'
 import { NoteSegments } from './NoteSegments'
 import { NotePreview, useNoteChoice, type PreviewData, type Submission } from './NotePreview'
 import { keepAfterAppend, remainingNotes } from '../shared/note-index'
+import { OriginList, OriginSearch, type OriginTarget, type Locate } from './NoteOrigins'
 import './note-import.css'
-
-type Locate = { onLocate: (target: NoteTarget) => boolean }
 
 function BatchOrigins({
   id,
@@ -30,7 +28,6 @@ function BatchOrigins({
   disabled,
 }: Locate & { id: string; current?: string; close: () => void; disabled?: boolean }) {
   const { s } = useApp()
-  const prefix = useId()
   const [search, setSearch] = useState('')
   const query = search.trim().toLowerCase()
   const rows = useMemo(() => s.memories.filter((m) => m.importBatch?.id === id), [s.memories, id])
@@ -41,11 +38,6 @@ function BatchOrigins({
         ),
       )
     : rows
-  const active = useRef<HTMLLIElement>(null)
-  useEffect(() => {
-    const frame = requestAnimationFrame(() => active.current?.scrollIntoView({ block: 'center' }))
-    return () => cancelAnimationFrame(frame)
-  }, [current, query])
   return (
     <>
       {(rows.length > 8 || search) && (
@@ -62,31 +54,14 @@ function BatchOrigins({
           </small>
         </div>
       )}
-      <ul className="note-origins" aria-label="本批记忆来源" tabIndex={0}>
-        {matches.map((m) => (
-          <li key={m.id} ref={m.id === current ? active : undefined} aria-current={m.id === current}>
-            <small>
-              {m.id === current && '当前条目 · '}
-              {m.origin} · {notePositionLabel(m.importBatch?.position)}
-              {m.importBatch?.changed && ' · 已改动'}
-            </small>
-            <div id={prefix + m.id}>{m.text}</div>
-            <span className="note-locate">
-              {m.enabled ? '已启用' : '已停用'}
-              <button
-                disabled={disabled}
-                aria-describedby={prefix + m.id}
-                onClick={() => {
-                  if (onLocate({ person: s.person, batch: id, id: m.id })) close()
-                }}
-              >
-                定位记忆
-              </button>
-            </span>
-          </li>
-        ))}
-        {!matches.length && <li>{rows.length ? '本批没有匹配的记忆。' : '本批记忆已移除。'}</li>}
-      </ul>
+      <OriginList
+        rows={matches}
+        current={current}
+        disabled={disabled}
+        onLocate={onLocate}
+        close={close}
+        empty={rows.length ? '本批没有匹配的记忆。' : '本批记忆已移除。'}
+      />
     </>
   )
 }
@@ -114,21 +89,14 @@ export function NoteBatchLink({ batch, current, onLocate }: Locate & { batch: Ba
   )
 }
 
-export function NoteImport({ onLocate }: Locate) {
-  const [open, show] = useState(false)
-  return (
-    <>
-      <button className="outline" onClick={() => show(true)}>
-        <FileArrowUp />
-        导入笔记
-      </button>
-      {open && createPortal(<NoteDialog close={() => show(false)} onLocate={onLocate} />, document.body)}
-    </>
-  )
+type ImportProps = Locate & { resume?: OriginTarget; close: () => void }
+
+export function NoteImport(props: ImportProps) {
+  return createPortal(<NoteDialog {...props} />, document.body)
 }
 
 type Selection = PreviewData & { count: number; bytes: number }
-function NoteDialog({ close, onLocate }: Locate & { close: () => void }) {
+function NoteDialog({ close, onLocate, resume }: ImportProps) {
   const { s, run } = useApp()
   const person = s.person
   const role = s.people.find((p) => p.id === person)!
@@ -145,7 +113,8 @@ function NoteDialog({ close, onLocate }: Locate & { close: () => void }) {
   const [busy, work] = useState(false)
   const [undo, ask] = useState('')
   const [expanded, expand] = useState('')
-  const [history, showHistory] = useState(false)
+  const [history, showHistory] = useState(!!resume)
+  const [lookup, setLookup] = useState(!!resume?.query)
   const lock = useRef(false)
   const batches = useMemo(() => {
     const rows = new Map<
@@ -173,6 +142,7 @@ function NoteDialog({ close, onLocate }: Locate & { close: () => void }) {
     return Array.from(rows).reverse()
   }, [s.memories])
   function clearFeedback() {
+    setLookup(false)
     expand('')
     warn('')
     report('')
@@ -306,11 +276,19 @@ function NoteDialog({ close, onLocate }: Locate & { close: () => void }) {
       work(false)
     }
   }
+  const actions = {
+    disabled: busy || !!undo || !!data,
+    close,
+    onLocate: (target: OriginTarget) => !lock.current && !busy && !undo && !data && onLocate(target),
+  }
+  const guard = data && <small>还有 {data.notes.length} 条待核对。请先继续核对，完成后再定位记忆。</small>
   return (
     <Modal
       title="导入记忆笔记"
       close={() => {
-        if (!busy) close()
+        if (busy) return
+        if (lookup) setLookup(false)
+        else close()
       }}
       stepBackOnEscape
     >
@@ -328,7 +306,7 @@ function NoteDialog({ close, onLocate }: Locate & { close: () => void }) {
         }}
       />
       <div className="row spread note-role">
-        <strong className="clip" title={role.name}>
+        <strong className="clip grow" title={role.name}>
           当前角色 · {role.name}
         </strong>
         {!history && data && data.ruleLines > 0 && (
@@ -336,7 +314,12 @@ function NoteDialog({ close, onLocate }: Locate & { close: () => void }) {
             已排除规则章节中的 {data.ruleLines} 行
           </small>
         )}
-        {(!data || history) && (
+        {history && batches.length > 0 && (
+          <button disabled={busy || !!undo} onClick={() => setLookup(!lookup)}>
+            {lookup ? '返回批次' : '跨批查找'}
+          </button>
+        )}
+        {!lookup && (!data || history) && (
           <button
             disabled={busy}
             onClick={() => {
@@ -359,7 +342,12 @@ function NoteDialog({ close, onLocate }: Locate & { close: () => void }) {
           {problem}
         </div>
       )}
-      {history ? (
+      {lookup ? (
+        <div className="note-scroll note-lookup">
+          {guard}
+          <OriginSearch initial={resume?.query} current={resume?.id} {...actions} />
+        </div>
+      ) : history ? (
         <div className="note-scroll">
           <small>
             撤销只移除本批未改动的条目。编辑、置顶或切换启用状态后会保留。记录仅在这台设备上可用。
@@ -400,15 +388,8 @@ function NoteDialog({ close, onLocate }: Locate & { close: () => void }) {
               </div>
               {expanded === id && (
                 <>
-                  {data && (
-                    <small>还有 {data.notes.length} 条待核对。请先继续核对，完成后再定位记忆。</small>
-                  )}
-                  <BatchOrigins
-                    id={id}
-                    disabled={busy || !!undo || !!data}
-                    close={close}
-                    onLocate={(target) => !lock.current && !busy && !undo && !data && onLocate(target)}
-                  />
+                  {guard}
+                  <BatchOrigins id={id} {...actions} />
                 </>
               )}
               {id === undo && (

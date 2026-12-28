@@ -307,23 +307,45 @@ async function verifyLocate(saved) {
   assert.equal(await q('.bond .memory').count(), 0)
   await start()
   await click('导入记录 · 3')
-  const middle = panel().locator('.note-row').filter({ hasText: '行程 240' })
-  await middle.getByText('查看来源').click()
-  const row = panel().locator('.note-origins li').filter({ hasText: '行程 199' })
-
-  const find = page.getByLabel('查找本批记忆')
-  await shot('batch-full', 720, 550)
-  await find.fill('无匹配行')
-  await visible(panel().getByText('本批没有匹配的记忆。'))
+  await shot('history-all', 1100, 810)
+  await click('跨批查找')
+  const { hits, tool, date, file, line } = originFields()
+  const count = panel().locator('.note-pager [role=status]')
+  await visible(count.getByText('241 条 · 第 1 / 13 页'))
+  await line.fill('46')
+  assert.deepEqual((await hits.locator('li div').allTextContents()).sort(), [
+    '行程 119',
+    '行程 199',
+    '行程 39',
+  ])
+  await shot('all-three', 1100, 810)
+  await click('清除条件')
+  await tool.selectOption('Claude Code')
+  assert.equal(await count.innerText(), '81 条 · 第 1 / 5 页')
+  await click('下一页')
+  assert.equal(await count.innerText(), '81 条 · 第 2 / 5 页')
+  const onPage = await hits.locator('li div').first().innerText()
+  await hits.getByText('定位记忆').first().click()
+  await visible(page.getByRole('group', { name: '已定位的记忆' }))
+  await click('返回查找结果')
+  assert.equal(await count.innerText(), '81 条 · 第 2 / 5 页')
+  assert.equal(await hits.locator('li[aria-current=true] div').innerText(), onPage)
+  assert.deepEqual((await snapshot()).memories, saved)
+  await date.fill('2026-06-19')
   assert.equal(await named('定位记忆').count(), 0)
-  await find.fill('claude code')
-  assert.equal(await named('定位记忆').count(), 80)
-  await find.fill('第 46 行')
-  await visible(row)
-  assert.match(await row.innerText(), /Claude Code · 2026-06-20 · 本批文件 3 · 第 46 行/)
-  await visible(row.getByText('已停用'))
-  await shot('middle', 1100, 810)
-  await row.getByText('定位记忆').click()
+  await date.fill('2026-06-20')
+  assert.equal(await count.innerText(), '81 条 · 第 1 / 5 页')
+  await file.selectOption('2')
+  assert.equal(await named('定位记忆').count(), 0)
+  await file.selectOption('3')
+  await line.fill('0')
+  await visible(hits.getByText(/整数行号/))
+  await line.fill('46')
+  assert.deepEqual(await hits.locator('li div').allTextContents(), [target.text])
+  assert.match(await hits.innerText(), /Claude Code · 2026-06-20 · 本批文件 3 · 第 46 行/)
+  await shot('narrow', 720, 550)
+  await shot('all-hit', 1100, 810)
+  await click('定位记忆')
   const located = page.getByRole('group', { name: '已定位的记忆' })
   const check = async (m) => {
     await visible(located)
@@ -339,6 +361,40 @@ async function verifyLocate(saved) {
   if (process.env.SU7_SHOTS) await page.screenshot({ path: '.tmp/notes-focus.png', scale: 'css' })
   await page.keyboard.press('Tab')
   assert.ok(await located.getByLabel('启用此记忆').evaluate((el) => el === document.activeElement))
+  await click('返回查找结果')
+  assert.deepEqual(await Promise.all([tool, date, file, line].map((f) => f.inputValue())), [
+    'Claude Code',
+    '2026-06-20',
+    '3',
+    '46',
+  ])
+  assert.equal(await hits.locator('li[aria-current=true] div').innerText(), target.text)
+  await shot('resumed', 1100, 810)
+  await click('定位记忆')
+  await check(target)
+  console.log(
+    '通过 · 重启后跨批从 241 条按原行号找到 3 条，来源与日期筛出 81 条，文件与行号锁定第 199 条，返回恢复条件和当前项',
+  )
+  await click('查看本批')
+  const batch = page.getByRole('dialog', { name: '本批来源' })
+  const row = batch.locator('.note-origins li').filter({ hasText: target.text })
+  const find = page.getByLabel('查找本批记忆')
+  await find.fill('无匹配行')
+  await visible(batch.getByText('本批没有匹配的记忆。'))
+  assert.equal(await named('定位记忆').count(), 0)
+  await find.fill('claude code')
+  assert.equal(await named('定位记忆').count(), 80)
+  await find.fill('第 46 行')
+  await visible(row)
+  assert.match(await row.innerText(), /Claude Code · 2026-06-20 · 本批文件 3 · 第 46 行/)
+  await visible(row.getByText('已停用'))
+  await row.getByText('定位记忆').click()
+  await check(target)
+  await click('返回查找结果')
+  assert.equal(await line.inputValue(), '46')
+  assert.equal(await hits.locator('li[aria-current=true] div').innerText(), target.text)
+  await click('定位记忆')
+  await check(target)
   // Same card and a neighbour via the reverse link, without changing either one.
   for (const m of [target, saved[199], target]) {
     await click('查看本批')
@@ -378,6 +434,145 @@ async function verifyLocate(saved) {
     '通过 · 从中批穿过搜索、分类和首屏限制定位，往返同批不写入，单条启停与下次请求一致，返回恢复筛选',
   )
   return kept
+}
+
+function originFields() {
+  const field = (name) => panel().getByLabel(name, { exact: true })
+  return {
+    hits: panel().getByRole('list', { name: '跨批查找结果' }),
+    tool: panel().getByRole('combobox', { name: '工具来源', exact: true }),
+    date: field('笔记日期'),
+    file: panel().getByRole('combobox', { name: '本批文件', exact: true }),
+    line: field('原行号'),
+  }
+}
+
+async function verifyTwinPositions() {
+  const a = '周末整理书架',
+    b = '傍晚去看晚霞',
+    extra = '午后喝一杯茶'
+  for (const rows of [[a, extra], [b]]) {
+    await start()
+    await upload(['MEMORY.md', ['# 2026-06-20', ...rows].join('\n')])
+    await click('选择无冲突项')
+    await accept(rows.length)
+    await click('完成')
+  }
+  const saved = (await snapshot()).memories
+  assert.deepEqual(
+    saved.map((m) => m.text),
+    [a, extra, b],
+  )
+  assert.notEqual(saved[0].importBatch.id, saved[2].importBatch.id)
+  const { hits, tool, date, file, line } = originFields()
+  const locate = (text) => hits.locator('li').filter({ hasText: text }).getByText('定位记忆').click()
+  const atBoth = async () => {
+    await click('跨批查找')
+    await tool.selectOption('Codex')
+    await date.fill('2026-06-20')
+    await file.selectOption('1')
+    await line.fill('2')
+  }
+  await start()
+  await click('导入记录 · 2')
+  await atBoth()
+  assert.deepEqual(await hits.locator('li div').allTextContents(), [b, a])
+  assert.equal(await hits.getByText(/导入于/).count(), 2)
+  await shot('twins', 1100, 810)
+  await locate(a)
+  await visible(mem(a))
+  assert.deepEqual((await snapshot()).memories, saved)
+  await mem(a).getByTitle('置顶记忆').click()
+  await visible(mem(a).getByTitle('取消置顶'))
+  const [kept] = (await snapshot()).memories
+  assert.ok(kept.id === saved[0].id && kept.importBatch.changed && !kept.enabled)
+  await click('返回查找结果')
+  await visible(hits.locator('li[aria-current=true]').getByText(/已改动/))
+  await locate(b)
+  await visible(mem(b))
+  assert.deepEqual((await snapshot()).memories, [kept, saved[1], saved[2]])
+  await click('返回查找结果')
+  await click('返回批次')
+  await panel().locator('.note-row').filter({ hasText: extra }).getByText('撤销这批').click()
+  assert.ok(await named('跨批查找').isDisabled())
+  await click('确认撤销 1 条')
+  await visible(panel().getByText(/已撤销 1 条/))
+  await click('完成')
+  assert.deepEqual((await snapshot()).memories, [kept, saved[2]])
+  await visible(page.getByRole('group', { name: '已定位的记忆' }).getByText(b))
+  await mem(b).getByTitle('删除记忆').click()
+  await click('确认')
+  await mem(b).waitFor({ state: 'hidden' })
+  assert.equal(await named('返回查找结果').count(), 0)
+  assert.equal(await page.getByRole('group', { name: '已定位的记忆' }).count(), 0)
+  assert.deepEqual((await snapshot()).memories, [kept])
+  await start()
+  await click('导入记录 · 1')
+  await atBoth()
+  assert.deepEqual(await hits.locator('li div').allTextContents(), [a])
+  await shot('survivor', 1100, 810)
+  await click('完成')
+  // Deletion blocks reimport of the same text. A new row can reuse its coordinates.
+  await start()
+  await upload(['MEMORY.md', '# 2026-06-20\n' + b])
+  await visible(panel().getByText(/已有候选或曾被忽略/))
+  assert.ok(await choose(1).isDisabled())
+  await page.keyboard.press('Escape')
+  const c = '雨天读本小说'
+  await start()
+  await upload(['MEMORY.md', '# 2026-06-20\n' + c])
+  await click('选择无冲突项')
+  await accept(1)
+  await atBoth()
+  await locate(c)
+  await visible(mem(c))
+  const newer = (await snapshot()).memories.at(-1)
+  assert.notEqual(newer.id, saved[2].id)
+  await click('返回查找结果')
+  await page.keyboard.press('Escape')
+  await click('撤销这批')
+  await click('确认撤销 1 条')
+  await visible(panel().getByText(/已撤销 1 条/))
+  await atBoth()
+  assert.deepEqual(await hits.locator('li div').allTextContents(), [a])
+  assert.equal(await hits.locator('li[aria-current=true]').count(), 0)
+  await click('完成')
+  assert.equal(await page.getByRole('group', { name: '已定位的记忆' }).count(), 0)
+  assert.deepEqual((await snapshot()).memories, [kept])
+  // Two roles with the very same tool, date, file number and line.
+  await close()
+  await q('.person').nth(1).click()
+  await visible(q('.who').getByText('澄海'))
+  await open()
+  const other = '清晨欣赏日出'
+  await start()
+  await upload(['MEMORY.md', '# 2026-06-20\n' + other])
+  await click('选择无冲突项')
+  await accept(1)
+  await atBoth()
+  assert.deepEqual(await hits.locator('li div').allTextContents(), [other])
+  await locate(other)
+  await mem(other).getByTitle('删除记忆').click()
+  await click('确认')
+  await mem(other).waitFor({ state: 'hidden' })
+  await close()
+  await q('.person').first().click()
+  await visible(q('.who').getByText('白龙星遥'))
+  await open()
+  await start()
+  await click('导入记录 · 1')
+  await atBoth()
+  assert.deepEqual(await hits.locator('li div').allTextContents(), [a])
+  await click('完成')
+  assert.deepEqual((await snapshot()).memories, [kept])
+  console.log('通过 · 两个角色同工具、同日期、同文件序号、同行号互不串用')
+  await mem(a).getByTitle('删除记忆').click()
+  await click('确认')
+  await mem(a).waitFor({ state: 'hidden' })
+  assert.deepEqual((await snapshot()).memories, [])
+  console.log(
+    '通过 · 两短批同来源同位置分列，可分别定位，撤销保留置顶项，删除或撤销当前条目退出定位，复查只剩原条目',
+  )
 }
 
 async function verifyLocatedConflict() {
@@ -427,6 +622,7 @@ async function verifyLocatedConflict() {
   assert.equal(await q('.bond .memory').count(), 0)
   await start()
   await click('导入记录 · 0')
+  assert.equal(await named('跨批查找').count(), 0)
   await visible(panel().getByText('这个角色还没有保留的导入记录。'))
   await click('完成')
   await close()
@@ -484,6 +680,10 @@ async function verifyPendingDraft() {
   await panel().getByLabel('第 2 条内容').fill('稍后保存的改稿')
   await ready()
   await accept(1)
+  await click('跨批查找')
+  assert.ok(await named('定位记忆').isDisabled())
+  await shot('guard-all', 720, 550)
+  await page.keyboard.press('Escape')
   await click('查看来源')
   assert.ok(await named('定位记忆').isDisabled())
   await visible(panel().getByText(/还有 121 条待核对/))
@@ -1836,6 +2036,7 @@ try {
   await open()
   await verifyReferenceImport()
   await verifyContinueBatches()
+  await verifyTwinPositions()
   await verifyLocatedConflict()
   await verifyPendingDraft()
   await verifyUnderlinedRules()

@@ -1,7 +1,51 @@
 import test from 'node:test'
 import { indexNotes, keepAfterAppend, remainingNotes } from '../src/shared/note-index'
 import assert from 'node:assert/strict'
-import { batchMemory, parseNotes, noteProblem, noteOrigin, acceptsNote, sources } from '../src/shared/notes'
+import {
+  findOrigins,
+  batchMemory,
+  parseNotes,
+  noteProblem,
+  noteOrigin,
+  acceptsNote,
+  sources,
+} from '../src/shared/notes'
+
+test('跨批查找按同一条的来源、笔记日期和原位置精确匹配，同位置不合并', () => {
+  const origin = 'Claude Code · 2026-06-20'
+  const item = (id: string, at: number, fileNumber: number, line: number) => ({
+    id,
+    text: 'Codex · 2026-06-19 · 第 46 行',
+    enabled: false,
+    origin,
+    importBatch: { id: 'batch-' + id, at, changed: false, position: { fileNumber, line } },
+  })
+  const first = item('a', 1, 1, 46)
+  const second = item('b', 2, 1, 46)
+  second.importBatch.changed = true
+  const memories = [
+    first,
+    second,
+    item('c', 3, 10, 46),
+    item('d', 4, 1, 460),
+    item('e', 5, 1, 146),
+    { ...item('f', 6, 1, 46), origin: 'Codex · 2026-06-20' },
+    { ...item('g', 7, 1, 46), origin: 'Claude Code · 2026-06-19' },
+    { ...item('h', 8, 1, 46), origin: 'Claude Code' },
+    { ...first, id: 'legacy', importBatch: { id: 'old', at: 9, changed: false } },
+    { ...first, id: 'backup', importBatch: undefined },
+  ]
+  const before = structuredClone(memories)
+  const q = { source: 'Claude Code', day: '2026-06-20', file: '1', line: '46' }
+  const ids = (patch: Partial<typeof q>) => findOrigins(memories, { ...q, ...patch }).map((m) => m.id)
+  assert.deepEqual(ids({}), ['b', 'a'])
+  assert.deepEqual(ids({ line: '', file: '' }), ['legacy', 'e', 'd', 'c', 'b', 'a'])
+  assert.deepEqual(ids({ day: '' }), ['h', 'g', 'b', 'a'])
+  assert.deepEqual(ids({ source: '' }), ['f', 'b', 'a'])
+  assert.deepEqual(ids({ source: 'Codex', day: '2026-06-19' }), [])
+  for (const line of ['0', '-1', '46.0', '4.6e1', '46 行', '524289']) assert.deepEqual(ids({ line }), [])
+  assert.deepEqual(memories, before)
+})
 
 test('从批次定位只认当前角色、原批次与条目，失效时不回退到同文或同位置', () => {
   const target = { person: 'a', batch: 'first', id: 'one' }
