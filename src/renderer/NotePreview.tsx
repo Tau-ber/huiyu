@@ -271,11 +271,9 @@ export function NotePreview({
           <small>勾选另一条即可改选</small>
         ) : (
           <div className="row">
-            {files.size > 1 && (
-              <button id="note-origins" disabled={busy} onClick={(e) => inspect('files', e.currentTarget)}>
-                文件来源
-              </button>
-            )}
+            <button id="note-origins" disabled={busy} onClick={(e) => inspect('files', e.currentTarget)}>
+              文件来源
+            </button>
             <button
               disabled={busy || !checks || (!picked.size && !automatic.length)}
               onClick={() => choose(picked.size ? empty() : { picked: new Set(automatic), notice: '' })}
@@ -455,7 +453,7 @@ export function NoteFiles({
           </label>
         ))}
       </div>
-      <small>更改来源会取消该文件内的勾选。确认后可在本机查看批内文件序号和原行号。</small>
+      <small>更改来源会保留改稿，取消该文件的勾选。已保存的记忆不变。</small>
       <div className="row end">
         <button className="primary" autoFocus onClick={finish}>
           返回预览

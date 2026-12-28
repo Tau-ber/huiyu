@@ -82,6 +82,139 @@ const accept = async (n) => {
   )
 }
 
+async function verifySourceCorrection() {
+  const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+  const segment = () => visible(panel().locator('[aria-label="分段预览"][aria-busy="false"]'))
+  const first = '我喜欢石榴'
+  const revised = '周末去散步'
+  const values = () =>
+    panel()
+      .locator('textarea')
+      .evaluateAll((fields) => fields.map((f) => f.value))
+  const edit = (n) => panel().getByLabel('第 ' + n + ' 条内容', { exact: true })
+  async function reopen() {
+    await close()
+    await app.close()
+    await launch()
+    await open()
+  }
+  async function change(n, from, to, allowed) {
+    await click('文件来源')
+    const list = panel().locator('.note-file select')
+    assert.equal(await list.count(), 1)
+    const item = panel().getByLabel('文件 ' + n + ' 的来源')
+    assert.equal(await item.inputValue(), from)
+    assert.equal(await item.getByRole('option', { name: 'OpenClaw' }).isEnabled(), allowed)
+    await item.selectOption(to)
+    await click('返回预览')
+    await visible(named('文件来源'))
+  }
+  await launch()
+  await open()
+  await start()
+  await click('Codex')
+  await upload(
+    ['MEMORY.md', '# 2026-06-18\n' + first],
+    ['topic.md', '# 2026-06-19\n[索引](index.md)\n周末散步\n## 工作规则\n演示规则'],
+  )
+  await ready()
+  assert.deepEqual(await values(), [first, '周末散步'])
+  await edit(2).fill(revised)
+  await ready()
+  await choose(1).check()
+  await accept(1)
+  const prior = (await snapshot()).memories
+  assert.deepEqual(
+    prior.map((m) => [m.text, m.origin, m.enabled, m.importBatch.position]),
+    [[first, 'Codex · 2026-06-18', false, { fileNumber: 1, line: 2 }]],
+  )
+  await click('继续核对 1 条')
+  await ready()
+  await choose(1).check()
+  await change(2, 'Codex', 'Claude Code', false)
+  await ready()
+  assert.deepEqual(await values(), [revised])
+  assert.equal(
+    await panel().locator('.note-location').innerText(),
+    '第 1 条 · Claude Code · 文件 2 · 第 3 行',
+  )
+  assert.equal(await choose(1).isChecked(), false)
+  assert.ok(await named('确认导入 0 条').isDisabled())
+  await shot('origin-again', 720, 550)
+  await choose(1).check()
+  await accept(1)
+  await click('完成')
+  await reopen()
+  const saved = (await snapshot()).memories
+  assert.deepEqual(saved.slice(0, 1), prior)
+  assert.equal(saved.length, 2)
+  assert.notEqual(saved[1].importBatch.id, prior[0].importBatch.id)
+  assert.deepEqual(
+    [saved[1].text, saved[1].origin, saved[1].enabled, saved[1].importBatch.position],
+    [revised, 'Claude Code · 2026-06-19', false, { fileNumber: 2, line: 3 }],
+  )
+  await click('下次请求')
+  const details = q('.bond details').first()
+  if (!(await details.evaluate((el) => el.open))) await details.locator('summary').click()
+  assert.doesNotMatch(await details.innerText(), /石榴|周末去散步|演示规则|index\.md/)
+  await click('记忆')
+  await start()
+  await click('导入记录 · 2')
+  const row = panel().locator('.note-row').filter({ hasText: revised })
+  await row.getByText('查看来源').click()
+  assert.equal(
+    await row.locator('.note-origins small').innerText(),
+    'Claude Code · 2026-06-19 · 本批文件 2 · 第 3 行',
+  )
+  await shot('origin-history', 1100, 840)
+  await click('完成')
+  await close()
+  await q('.person').nth(1).click()
+  await visible(q('.who').getByText('澄海'))
+  assert.deepEqual((await snapshot()).memories, [])
+  await open()
+  console.log(
+    '通过 · 只剩一份时更正来源，保留改稿并清除勾选，禁选不合规来源，重启后第二批文件 2 第 3 行正确，首批、其他角色与请求预览不变',
+  )
+
+  await start()
+  await click('Codex')
+  await upload(['MEMORY.md', Array.from({ length: 121 }, (_, i) => '晨读 ' + i).join('\n')])
+  await segment()
+  await choose(1).check()
+  await change(1, 'Codex', 'OpenClaw', true)
+  await segment()
+  const heading = panel().locator('.note-segment-source strong')
+  assert.equal(await heading.innerText(), 'OpenClaw · MEMORY.md')
+  assert.ok(!(await choose(1).isChecked()))
+  await shot('origin-single', 720, 550)
+  await choose(1).check()
+  await click('核对已选 1 / 120')
+  await ready()
+  await change(1, 'OpenClaw', 'Claude Code', true)
+  await ready()
+  assert.ok(!(await choose(1).isChecked()))
+  await click('返回分段')
+  await segment()
+  assert.equal(await heading.innerText(), 'Claude Code · MEMORY.md')
+  await click('下一段')
+  await segment()
+  await choose(121).check()
+  await click('核对已选 1 / 120')
+  await ready()
+  assert.match(await panel().locator('.note-location').innerText(), /Claude Code · 文件 1 · 第 121 行/)
+  await shot('origin-last')
+  await page.keyboard.press('Escape')
+  await panel().waitFor({ state: 'hidden' })
+  await reopen()
+  assert.deepEqual((await snapshot()).memories, [])
+  await app.close()
+  app = undefined
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir)
+  console.log('通过 · 单文件分段页与核对已选均可换源，返回后跨段同步至第 121 行，取消重启零写入')
+}
+
 async function verifyTaskNotes(source) {
   const index = [
     '# Task Group: demo',
@@ -1133,6 +1266,20 @@ async function verifyPendingDraft() {
   assert.ok(await choose(2).isDisabled())
   await panel().getByLabel('第 3 条内容', { exact: true }).fill(marker)
   await ready()
+  await choose(1).check()
+  await choose(3).check()
+  await click('文件来源')
+  assert.equal(await panel().locator('.note-file select').count(), 1)
+  await panel().getByLabel('文件 2 的来源').selectOption('OpenClaw')
+  await click('返回预览')
+  await ready()
+  await visible(panel().getByText(/可能冲突.*我喜欢石榴/))
+  assert.equal(await choose(1).isChecked(), false)
+  assert.ok(await choose(2).isDisabled())
+  assert.equal(await choose(3).isChecked(), false)
+  assert.equal(await panel().getByLabel('第 3 条内容', { exact: true }).inputValue(), marker)
+  assert.match(await panel().locator('.note-location').last().innerText(), /OpenClaw · 文件 2 · 第 121 行/)
+  await shot('origin-120', 1100, 840)
   await click('选择无冲突项')
   assert.ok(!(await choose(1).isChecked()))
   assert.ok(await choose(3).isChecked())
@@ -2455,6 +2602,7 @@ async function verifyRuleSections(otherMemories) {
 }
 
 try {
+  await verifySourceCorrection()
   for (const source of ['Codex', 'Claude Code', 'OpenClaw']) await verifyTaskNotes(source)
   for (const source of ['Codex', 'Claude Code', 'OpenClaw']) await verifyReimport(source)
   await launch()

@@ -208,13 +208,13 @@ export function NoteSegments(props: Props) {
           )
         ) : (
           <strong className="clip" title={rows[0].file}>
-            {source} · {rows[0].file}
+            {rows[0].source ?? source} · {rows[0].file}
           </strong>
         )}
         <small>
           共 {rows.length} 条{data.skipped ? ' · 另过滤 ' + data.skipped + ' 行' : ''}
         </small>
-        {!comparing && multiple && (
+        {!comparing && (
           <button
             id="note-origins"
             disabled={busy}

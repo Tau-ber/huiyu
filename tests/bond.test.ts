@@ -452,6 +452,58 @@ test('预览按当前角色查重，跳过已有候选与已忽略项，换角�
   assert.deepEqual(state().memories, before.memories)
 })
 
+test('续批更正工具后仍复核首批冲突并保留原位置，按批撤销保护后改条目', async (t) => {
+  const h = fixture(t)
+  const person = h.state().person
+  const base = { person, source: 'Codex' as const, reviewHistory: true }
+  const first = await h.run({
+    ...base,
+    op: 'importNotes',
+    notes: [{ ...note('我喜欢石榴'), position: { fileNumber: 1, line: 2 } }],
+  })
+  const prior = h.state().memories
+  const cmd = { ...base, priorBatches: [first.importedBatch!] }
+  const revised = {
+    ...note('我讨厌石榴', '我不吃石榴'),
+    source: 'Claude Code' as const,
+    day: '2026-06-19',
+    position: { fileNumber: 2, line: 3 },
+  }
+  const appended = {
+    ...note('周末散步'),
+    source: 'OpenClaw' as const,
+    position: { fileNumber: 3, line: 1 },
+  }
+  const { noteChecks } = await h.run({ ...cmd, op: 'checkNotes', notes: [revised, appended] })
+  assert.equal(noteChecks?.[0].existing?.id, prior[0].id)
+  assert.deepEqual(noteChecks?.[1], {})
+  assert.ok((await h.engine.run({ ...cmd, op: 'importNotes', notes: [revised, appended] })).error)
+  assert.deepEqual(h.state().memories, prior)
+  const second = await h.run({
+    ...cmd,
+    op: 'importNotes',
+    notes: [{ ...revised, checkedAgainst: noteChecks![0].existing }, appended],
+  })
+  h.restart()
+  const saved = h.state().memories
+  assert.deepEqual(saved.slice(0, 1), prior)
+  assert.deepEqual(
+    saved.slice(1).map((m) => [m.text, m.enabled, m.origin, m.importBatch?.position]),
+    [
+      [revised.text, false, 'Claude Code · 2026-06-19', revised.position],
+      [appended.text, false, 'OpenClaw · 2026-06-18', appended.position],
+    ],
+  )
+  assert.doesNotMatch(context(h.state()).system, /石榴|周末散步/)
+  await h.run({ op: 'memory', person, ...saved[1], text: '我偏爱石榴汁' })
+  const kept = h.state().memories.find((m) => m.id === saved[1].id)!
+  assert.ok(kept.importBatch?.changed)
+  assert.deepEqual(kept.importBatch.position, revised.position)
+  await h.run({ op: 'undoNotes', person, batch: second.importedBatch! })
+  h.restart()
+  assert.deepEqual(h.state().memories, [...prior, kept])
+})
+
 test('同批原稿与改稿只互斥直接重复项，提交复查，保留选中行的独立来源和日期', async (t) => {
   const h = fixture(t)
   const person = h.state().person
