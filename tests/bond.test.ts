@@ -290,6 +290,41 @@ test('真实本机 HTTP 请求与选择性召回预览一致；切换服务开�
 })
 
 const note = (text: string, original = text) => ({ text, original, day: '2026-06-18' })
+test('续批只额外核对本窗口前批的喜好与称呼，不启用记忆，撤销后按现存内容核对', async (t) => {
+  const h = fixture(t)
+  const cmd = { person: h.state().person, source: 'Codex' as const }
+  const add = (text: string) => h.run({ ...cmd, op: 'importNotes', notes: [note(text)] })
+  await add('我喜欢茶')
+  const first = await add('我喜欢石榴')
+  const second = await add('叫我青禾')
+  const priorBatches = [first.importedBatch!, second.importedBatch!]
+  assert.equal(new Set(priorBatches).size, 2)
+  const notes = ['我讨厌石榴', '叫我小鱼', '我讨厌茶', '我喜欢石榴。'].map((text) => note(text))
+  const inspect = async (ids?: string[]) =>
+    (await h.run({ ...cmd, op: 'checkNotes', notes, priorBatches: ids })).noteChecks
+  const blocked = { blocked: '已经保存' }
+  assert.deepEqual(await inspect(), [{}, {}, {}, blocked])
+  assert.deepEqual(await inspect(priorBatches), [
+    { conflict: '我喜欢石榴' },
+    { conflict: '叫我青禾' },
+    {},
+    blocked,
+  ])
+  assert.ok(h.state().memories.every((m) => !m.enabled))
+  await h.run({ op: 'undoNotes', person: cmd.person, batch: priorBatches[0] })
+  // The former duplicate is selectable again and now conflicts with row zero.
+  assert.deepEqual(await inspect(priorBatches), [
+    { conflict: '我喜欢石榴。', conflictRows: [3] },
+    { conflict: '叫我青禾' },
+    {},
+    { conflict: '我讨厌石榴', conflictRows: [0] },
+  ])
+  assert.ok(
+    (await h.engine.run({ ...cmd, op: 'importNotes', notes: [notes[0]], priorBatches: ['bad'] })).error,
+  )
+  assert.equal(h.state().memories.length, 2)
+})
+
 test('原文或改稿为文件索引时复核和确认均拒绝，混合提交无部分写入', async (t) => {
   const h = fixture(t)
   const cmd = { person: h.state().person, source: 'Codex' as const }

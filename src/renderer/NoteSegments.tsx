@@ -67,7 +67,13 @@ export function NoteSegments(props: Props) {
           const { text, original, day } = rows[i]
           return { text, original, day, source: rows[i].source ?? source }
         })
-        const r = await window.companion.run({ op: 'checkNotes', person, source, notes })
+        const r = await window.companion.run({
+          op: 'checkNotes',
+          person,
+          source,
+          notes,
+          priorBatches: data.priorBatches,
+        })
         if (!live) return
         if (r.noteChecks?.length !== notes.length) return warn(r.error || '核对失败，请重新选择。')
         checked({ page: visible, checks: r.noteChecks })
@@ -79,7 +85,7 @@ export function NoteSegments(props: Props) {
       live = false
       clearTimeout(timer)
     }
-  }, [visible, draft, sources, rows, person, source, warn])
+  }, [visible, draft, sources, rows, person, source, warn, data.priorBatches])
 
   useEffect(() => {
     const list = scroll.current
@@ -180,7 +186,7 @@ export function NoteSegments(props: Props) {
       <div className="row spread note-segment-source">
         {multiple ? (
           comparing ? (
-            <strong>对照范围 · 全部 {count} 份文件</strong>
+            <strong>对照范围 · 全部 {files.size} 份文件</strong>
           ) : (
             <select
               aria-label="筛选文件"
@@ -191,7 +197,7 @@ export function NoteSegments(props: Props) {
                 move(0)
               }}
             >
-              <option value={-1}>全部 {count} 份文件</option>
+              <option value={-1}>全部 {files.size} 份文件</option>
               {[...files].map(([id, r]) => (
                 <option key={id} value={id}>
                   文件 {id + 1} · {r.source ?? source} · {r.file}

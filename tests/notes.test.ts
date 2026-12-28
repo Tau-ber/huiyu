@@ -1,7 +1,31 @@
 import test from 'node:test'
-import { indexNotes, keepAfterAppend } from '../src/shared/note-index'
+import { indexNotes, keepAfterAppend, remainingNotes } from '../src/shared/note-index'
 import assert from 'node:assert/strict'
 import { parseNotes, noteProblem, noteOrigin, acceptsNote, sources } from '../src/shared/notes'
+
+test('续批只移除已确认的位置，保留未勾选的改稿、未核对行和整份文件的新来源', () => {
+  const file = { name: 'MEMORY.md', body: '# 2026-06-18\n晨读\n练字\n散步' }
+  const { notes } = parseNotes('Codex', [file, { ...file, body: '[目录](topic.md)' }, file])
+  const revised = { ...notes[3], text: '晨读后写字', source: 'Claude Code' as const }
+  const draft = [notes[0], revised, { ...notes[4], source: revised.source }]
+  const result = remainingNotes(notes, draft, [
+    { position: { fileNumber: 1, line: 2 } },
+    { position: { fileNumber: 3, line: 3 } },
+  ])
+  assert.deepEqual(result, [notes[1], notes[2], revised, { ...notes[5], source: revised.source }])
+  assert.equal(notes[3].text, '晨读')
+  assert.equal(notes[5].source, 'Codex')
+  assert.deepEqual(
+    remainingNotes(
+      result,
+      result,
+      result.map((n) => ({
+        position: { fileNumber: n.fileIndex + 1, line: n.line },
+      })),
+    ),
+    [],
+  )
+})
 
 test('每次读取按本次来源检查文件名并标注每一行，同名笔记不会沿用先前工具', () => {
   const diary = { name: '2026-06-18.md', body: '周六去看海' }

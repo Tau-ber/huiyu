@@ -36,11 +36,18 @@ export function importNotes(s: Store, c: NoteCommand) {
       { saveSettings: false },
     )
   }
-  const { source, notes } = c
+  const { source, notes, priorBatches = [] } = c
   check(
     sources.includes(source) && Array.isArray(notes) && notes.length > 0 && notes.length <= maxNotes,
     '请检查笔记来源和数量。',
   )
+  check(
+    Array.isArray(priorBatches) &&
+      priorBatches.length <= 20000 &&
+      priorBatches.every((id) => typeof id === 'string' && id.length === 36),
+    '请重新核对导入批次。',
+  )
+  const prior = new Set(priorBatches)
   function review() {
     const saved = getMemories(s)
     const seen = new Set(saved.map((m) => memoryHash(m.text)))
@@ -53,7 +60,14 @@ export function importNotes(s: Store, c: NoteCommand) {
     const local = s.db.prepare(`SELECT 1 FROM bond_ignored WHERE person=? AND hash=?
       UNION ALL SELECT 1 FROM bond_candidates WHERE person=? AND hash=? LIMIT 1`)
     const preview: NoteCheck[] = []
-    const candidates = saved.filter((m) => m.enabled && ['称呼', '喜好'].includes(m.category ?? ''))
+    // Compare earlier batches of this selection without enabling them for chat.
+    const candidates = saved
+      .filter(
+        (m) =>
+          ['称呼', '喜好'].includes(m.category ?? '') &&
+          (m.enabled || (m.importBatch && prior.has(m.importBatch.id))),
+      )
+      .map((m) => (m.enabled ? m : { ...m, enabled: true }))
     const available: { index: number; keys: string[]; text: string; category: string }[] = []
     for (const [index, item] of notes.entries()) {
       check(
@@ -138,7 +152,7 @@ export function importNotes(s: Store, c: NoteCommand) {
         track.run(id, batch, at, memoryHash(n.original))
         if (n.position) locate.run(id, n.position.fileNumber, n.position.line)
       }
-      return { message: '已导入 ' + notes.length + ' 条，默认停用。' }
+      return { importedBatch: batch, message: '已导入 ' + notes.length + ' 条，默认停用。' }
     },
     { saveSettings: false },
   )

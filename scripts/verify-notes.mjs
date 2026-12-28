@@ -1,7 +1,7 @@
 // Uses only the public UI and read-only state snapshots from an isolated profile.
 // Run after building the application. No service credentials or external endpoints.
 import { launchProfile } from './test-profile.mjs'
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { resolve } from 'node:path'
 import assert from 'node:assert/strict'
 
@@ -80,6 +80,236 @@ const accept = async (n) => {
       .getByRole('status')
       .filter({ hasText: '已导入 ' + n + ' 条' }),
   )
+}
+
+async function verifyContinueBatches() {
+  const files = ['OpenClaw', 'Codex', 'Claude Code'].map((source, i) => ({
+    name: ['2026-06-18.md', 'memory_summary.md', 'topic.md'][i],
+    source,
+    body: [
+      '# 2026-06-' + (18 + i),
+      '工作规则',
+      '--------',
+      '- 排版要求',
+      '生活记录',
+      '--------',
+      '- `topic.md` — 主题条目',
+      ...Array.from({ length: i === 2 ? 81 : 80 }, (_, n) => '行程 ' + (i * 80 + n + 1)),
+    ].join('\n'),
+  }))
+  const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+  const segment = () => visible(panel().locator('[aria-label="分段预览"][aria-busy="false"]'))
+  const append = async ({ source, name, body }) => {
+    await panel().getByLabel('追加来源').selectOption(source)
+    const pick = page.waitForEvent('filechooser')
+    await click('追加文件')
+    await (await pick).setFiles({ name, mimeType: 'text/markdown', buffer: Buffer.from(body) })
+  }
+  async function load241() {
+    await start()
+    await click(files[0].source)
+    await upload([files[0].name, files[0].body])
+    await ready()
+    await append(files[1])
+    await segment()
+    await append(files[2])
+    await visible(panel().getByText(/共 241 条.*另过滤 3 行/))
+    await segment()
+    await visible(panel().getByText('已排除规则章节中的 3 行', { exact: true }))
+    assert.equal((await snapshot()).memories.length, 0)
+  }
+  async function first() {
+    await load241()
+    await click('选本段无冲突项')
+    await click('核对已选 120 / 120')
+    await ready()
+    await shot('first', 1100, 810)
+    await accept(120)
+    await shot('after120', 1100, 810)
+    assert.equal((await snapshot()).memories.length, 120)
+  }
+
+  await first()
+  await click('继续核对 121 条')
+  await segment()
+  await visible(named('核对已选 0 / 120'))
+  assert.equal(await panel().locator('.note-copy').first().innerText(), '行程 121')
+  assert.equal(await panel().locator('.note-row input:checked').count(), 0)
+  await click('选本段无冲突项')
+  await click('核对已选 120 / 120')
+  await ready()
+  await shot('second', 720, 550)
+  assert.equal((await snapshot()).memories.length, 120)
+  await accept(120)
+  await shot('after240', 720, 550)
+  assert.equal((await snapshot()).memories.length, 240)
+  await click('继续核对 1 条')
+  await ready()
+  assert.ok(!(await choose(1).isChecked()))
+  assert.equal(await panel().getByLabel('第 1 条内容').inputValue(), '行程 241')
+  await click('选择无冲突项')
+  await shot('third', 1100, 810)
+  assert.equal((await snapshot()).memories.length, 240)
+  await accept(1)
+  assert.equal(
+    await panel()
+      .getByText(/^继续核对/)
+      .count(),
+    0,
+  )
+  await shot('after241', 1100, 810)
+  await click('完成')
+  await close()
+  await app.close()
+  await launch()
+  const saved = (await snapshot()).memories
+  assert.equal(saved.length, 241)
+  const batches = [saved[0], saved[120], saved[240]].map((m) => m.importBatch.id)
+  assert.equal(new Set(batches).size, 3)
+  saved.forEach((m, i) => {
+    const file = Math.min(Math.floor(i / 80), 2)
+    assert.equal(m.text, '行程 ' + (i + 1))
+    assert.equal(m.origin, files[file].source + ' · 2026-06-' + (18 + file))
+    assert.deepEqual(m.importBatch.position, { fileNumber: file + 1, line: i - 80 * file + 8 })
+    assert.equal(m.importBatch.id, batches[Math.floor(i / 120)])
+    assert.ok(!m.enabled && !m.importBatch.changed)
+  })
+  await q('.person').nth(1).click()
+  await visible(q('.who').getByText('澄海'))
+  assert.deepEqual((await snapshot()).memories, [])
+  await q('.person').first().click()
+  await visible(q('.who').getByText('白龙星遥'))
+  await open()
+  await click('下次请求')
+  const details = q('.bond details').first()
+  if (!(await details.evaluate((el) => el.open))) await details.locator('summary').click()
+  assert.doesNotMatch(await details.innerText(), /行程/)
+  await click('记忆')
+  console.log('通过 · 同窗 120、120、1 条，重启逐条核对顺序、三批来源和原行号，默认停用不召回，角色隔离')
+  await page.getByLabel('搜索记忆').fill('行程 121')
+  await mem('行程 121').getByTitle('编辑记忆').click()
+  await q('.bond-editor textarea').fill('保留改后记录')
+  await click('保存记忆')
+  const kept = (await snapshot()).memories.find((m) => m.text === '保留改后记录')
+  assert.ok(kept?.importBatch.changed)
+  await start()
+  await click('导入记录 · 3')
+  let left = (await snapshot()).memories
+  for (const i of [1, 2, 0]) {
+    const removing = left.filter((m) => m.importBatch.id === batches[i] && !m.importBatch.changed)
+    assert.equal(removing.length, [120, 119, 1][i])
+    const row = panel()
+      .locator('.note-row')
+      .filter({ hasText: removing.at(-1).text })
+    await row.getByText('撤销这批').click()
+    assert.deepEqual(
+      await row.locator('.note-removals li').allTextContents(),
+      removing.map((m) => m.text),
+    )
+    if (i === 1) await shot('remove-middle', 1100, 810)
+    await click('确认撤销 ' + removing.length + ' 条')
+    await visible(panel().getByText(new RegExp('已撤销 ' + removing.length + ' 条')))
+    left = left.filter((m) => m.importBatch.id !== batches[i] || m.importBatch.changed)
+    assert.deepEqual((await snapshot()).memories, left)
+  }
+  await shot('kept', 1100, 810)
+  await click('完成')
+  await close()
+  await app.close()
+  await launch()
+  await open()
+  assert.deepEqual((await snapshot()).memories, [kept])
+  await mem('保留改后记录').getByTitle('删除记忆').click()
+  await click('确认')
+  await mem('保留改后记录').waitFor({ state: 'hidden' })
+  assert.deepEqual((await snapshot()).memories, [])
+  console.log('通过 · 先撤中批 119 条，再撤末批 1 条和首批 120 条，重启仅留后改的第 121 条')
+}
+
+async function verifyPendingDraft() {
+  const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+  const segment = () => visible(panel().locator('[aria-label="分段预览"][aria-busy="false"]'))
+  const marker = '未确认的合成改稿'
+  const body = [
+    '起初的文本',
+    '我讨厌石榴',
+    '我喜欢石榴。',
+    ...Array.from({ length: 118 }, (_, i) => '填充 ' + i),
+  ].join('\n')
+  await start()
+  await upload(['MEMORY.md', '我喜欢石榴'], ['MEMORY.md', body])
+  await segment()
+  await choose(1).check()
+  await choose(2).check()
+  await click('核对已选 2 / 120')
+  await ready()
+  await click('文件来源')
+  await panel().getByLabel('文件 2 的来源').selectOption('Claude Code')
+  await click('返回预览')
+  await ready()
+  assert.ok(!(await choose(2).isChecked()))
+  await panel().getByLabel('第 2 条内容').fill('稍后保存的改稿')
+  await ready()
+  await accept(1)
+  await click('继续核对 121 条')
+  await segment()
+  assert.equal(await panel().locator('#body-0').innerText(), '稍后保存的改稿')
+  assert.match(await panel().locator('#file-3').innerText(), /Claude Code · 文件 2/)
+  assert.ok(await choose(3).isDisabled())
+  await visible(panel().getByText(/可能冲突.*我喜欢石榴/))
+  await click('选本段无冲突项')
+  assert.ok(!(await choose(2).isChecked()))
+  await click('清空选择')
+  await choose(1).check()
+  await shot('recheck', 1100, 810)
+  await click('核对已选 1 / 120')
+  await ready()
+  assert.match(await panel().locator('.note-location').innerText(), /Claude Code · 文件 2 · 第 1 行/)
+  await accept(1)
+  await click('继续核对 120 条')
+  await ready()
+  await visible(panel().getByText(/可能冲突.*我喜欢石榴/))
+  assert.ok(await choose(2).isDisabled())
+  await panel().getByLabel('第 3 条内容', { exact: true }).fill(marker)
+  await ready()
+  await click('选择无冲突项')
+  assert.ok(!(await choose(1).isChecked()))
+  assert.ok(await choose(3).isChecked())
+  await shot('cancel-pending', 1100, 810)
+  await page.keyboard.press('Escape')
+  await panel().waitFor({ state: 'hidden' })
+  await close()
+  await app.close()
+  const db = readFileSync(resolve(dir, 'companion.sqlite'))
+  assert.ok(db.includes('稍后保存的改稿'))
+  assert.ok(!db.includes(marker) && !db.includes('填充 117') && !db.includes('起初的文本'))
+  await launch()
+  await open()
+  const saved = (await snapshot()).memories
+  assert.deepEqual(
+    saved.map((m) => m.text),
+    ['我喜欢石榴', '稍后保存的改稿'],
+  )
+  assert.ok(saved.every((m) => !m.enabled))
+  assert.deepEqual(saved[1].importBatch.position, { fileNumber: 2, line: 1 })
+  assert.equal(saved[1].origin, 'Claude Code')
+  await start()
+  await visible(named('选择本地文件'))
+  await click('导入记录 · 2')
+  assert.equal(
+    await panel()
+      .getByText(/^继续核对/)
+      .count(),
+    0,
+  )
+  for (const text of ['稍后保存的改稿', '我喜欢石榴']) {
+    await panel().locator('.note-row').filter({ hasText: text }).getByText('撤销这批').click()
+    await click('确认撤销 1 条')
+    await panel().locator('.note-row').filter({ hasText: text }).waitFor({ state: 'hidden' })
+  }
+  await click('完成')
+  assert.deepEqual((await snapshot()).memories, [])
+  console.log('通过 · 跨批保留改稿和文件来源，分段及普通预览均重查冲突、禁选已有项，取消后重启无余稿')
 }
 
 async function verifyUnderlinedRules() {
@@ -749,7 +979,7 @@ async function verifySegments() {
     assert.equal(result.at(-1).origin, source + ' · 2026-06-20')
     assert.ok(!result.at(-1).enabled)
     if (source === 'Codex') {
-      await click('继续导入')
+      await click('另选文件')
       await upload([file, lead + last])
       await click('末条')
       await ready()
@@ -1367,6 +1597,8 @@ try {
   await launch()
   const original = await snapshot()
   await open()
+  await verifyContinueBatches()
+  await verifyPendingDraft()
   await verifyUnderlinedRules()
   await verifyAppendSources()
   await click('添加记忆')
@@ -1415,7 +1647,7 @@ try {
     ['我喜欢乌龙茶', '叫我小青禾', '每周练习陶艺'],
   )
   assert.ok(first.slice(1).every((m) => !m.enabled && !m.pinned && m.origin === 'Codex · 2026-06-18'))
-  await click('继续导入')
+  await click('另选文件')
   await upload(codex)
   await visible(
     panel()

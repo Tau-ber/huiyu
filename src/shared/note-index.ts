@@ -1,7 +1,26 @@
 import { memoryKey } from './memory-key'
-import { noteProblem, type Note } from './notes'
+import { noteProblem, type Note, type NotePosition, type parseNotes } from './notes'
 
 type Row = Pick<Note, 'original' | 'text'>
+
+type Rows = ReturnType<typeof parseNotes>['notes']
+
+// A review may contain just a slice of the files. Keep unchecked edits and
+// apply file-wide source changes even to lines outside the review.
+export function remainingNotes(rows: Rows, reviewed: Rows, saved: { position: NotePosition }[]) {
+  const drafts = new Map(reviewed.map((r) => [r.fileIndex + ':' + r.line, r]))
+  const origins = new Map(reviewed.map((r) => [r.fileIndex, r.source]))
+  const done = new Set(saved.map(({ position: p }) => p.fileNumber - 1 + ':' + p.line))
+  const remaining: Rows = []
+  for (const row of rows) {
+    const key = row.fileIndex + ':' + row.line
+    if (done.has(key)) continue
+    const current = drafts.get(key) ?? row
+    const source = origins.get(row.fileIndex)
+    remaining.push(source && current.source !== source ? { ...current, source } : current)
+  }
+  return remaining
+}
 
 function keys(row: Row) {
   const original = memoryKey(row.original)

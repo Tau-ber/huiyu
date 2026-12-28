@@ -12,12 +12,11 @@ import {
   parseNotes,
   sources,
   type NoteSource,
-  type Note,
 } from '../shared/notes'
 import { Modal, useApp } from './ui'
 import { NoteSegments } from './NoteSegments'
-import { NotePreview, useNoteChoice } from './NotePreview'
-import { keepAfterAppend } from '../shared/note-index'
+import { NotePreview, useNoteChoice, type PreviewData, type Submission } from './NotePreview'
+import { keepAfterAppend, remainingNotes } from '../shared/note-index'
 import './note-import.css'
 
 function BatchOrigins({ id, current }: { id: string; current?: string }) {
@@ -81,7 +80,7 @@ export function NoteImport() {
   )
 }
 
-type Selection = ReturnType<typeof parseNotes> & { count: number; bytes: number }
+type Selection = PreviewData & { count: number; bytes: number }
 function NoteDialog({ close }: { close: () => void }) {
   const { s, run } = useApp()
   const person = s.person
@@ -126,14 +125,17 @@ function NoteDialog({ close }: { close: () => void }) {
     }
     return Array.from(rows).reverse()
   }, [s.memories])
-  function reset() {
+  function clearFeedback() {
     expand('')
-    preview(undefined)
-    setAppendSource(undefined)
-    choose({ picked: new Set(), notice: '' })
     warn('')
     report('')
     ask('')
+  }
+  function reset() {
+    clearFeedback()
+    preview(undefined)
+    setAppendSource(undefined)
+    choose({ picked: new Set(), notice: '' })
   }
   function append(checking: boolean) {
     if (data?.count === maxNoteFiles) return <small className="note-append">已选满 {maxNoteFiles} 份</small>
@@ -213,6 +215,7 @@ function NoteDialog({ close }: { close: () => void }) {
         count,
         bytes,
         notes,
+        priorBatches: data?.priorBatches,
         skipped: (data?.skipped ?? 0) + parsed.skipped,
         ruleLines: (data?.ruleLines ?? 0) + parsed.ruleLines,
       })
@@ -224,19 +227,31 @@ function NoteDialog({ close }: { close: () => void }) {
         requestAnimationFrame(() => (picker.current ?? document.getElementById('note-origins'))?.focus())
     }
   }
-  async function submit(batch?: string, selected: Note[] = []) {
-    if (lock.current || busy || (!batch && !selected.length)) return
+  async function submit(action: Submission | { batch: string }) {
+    if (lock.current || busy) return
+    if ('notes' in action && (!data || !action.notes.length)) return
     lock.current = true
     work(true)
     try {
+      // Only the selected rows cross IPC. The working draft stays in this dialog.
       const r = await run(
-        batch ? { op: 'undoNotes', person, batch } : { op: 'importNotes', person, source, notes: selected },
+        'batch' in action
+          ? { op: 'undoNotes', person, batch: action.batch }
+          : { op: 'importNotes', person, source, notes: action.notes, priorBatches: data?.priorBatches },
       )
       if (r.error) {
         warn(r.error)
         return
       }
-      reset()
+      clearFeedback()
+      // Undo may leave edited rows. The next check reads surviving rows by batch.
+      if ('notes' in action && data && r.importedBatch) {
+        const notes = remainingNotes(data.notes, action.reviewed, action.notes)
+        if (notes.length) {
+          preview({ ...data, notes, priorBatches: [...(data.priorBatches ?? []), r.importedBatch] })
+          choose({ picked: new Set(), notice: '' })
+        } else reset()
+      } else if ('notes' in action) reset()
       report(r.message ?? '已保存。')
       showHistory(true)
     } finally {
@@ -269,12 +284,12 @@ function NoteDialog({ close }: { close: () => void }) {
         <strong className="clip" title={role.name}>
           当前角色 · {role.name}
         </strong>
-        {data && data.ruleLines > 0 && (
+        {!history && data && data.ruleLines > 0 && (
           <small className="note-rules" role="status">
             已排除规则章节中的 {data.ruleLines} 行
           </small>
         )}
-        {!data && (
+        {(!data || history) && (
           <button
             disabled={busy}
             onClick={() => {
@@ -282,7 +297,7 @@ function NoteDialog({ close }: { close: () => void }) {
               showHistory(!history)
             }}
           >
-            {history ? '继续导入' : '导入记录'}
+            {history ? (data ? '另选文件' : '继续导入') : '导入记录'}
             {!history && ' · ' + batches.length}
           </button>
         )}
@@ -350,7 +365,7 @@ function NoteDialog({ close }: { close: () => void }) {
                     <button disabled={busy} onClick={() => ask('')}>
                       返回
                     </button>
-                    <button className="outline" disabled={busy} onClick={() => submit(id)}>
+                    <button className="outline" disabled={busy} onClick={() => submit({ batch: id })}>
                       确认撤销 {b.available} 条
                     </button>
                   </div>
@@ -371,7 +386,7 @@ function NoteDialog({ close }: { close: () => void }) {
           busy={busy}
           warn={warn}
           reset={reset}
-          submit={(notes) => submit(undefined, notes)}
+          submit={submit}
         />
       ) : data ? (
         <NotePreview
@@ -384,7 +399,7 @@ function NoteDialog({ close }: { close: () => void }) {
           busy={busy}
           warn={warn}
           reset={reset}
-          submit={(notes) => submit(undefined, notes)}
+          submit={submit}
         />
       ) : (
         <>
@@ -419,9 +434,22 @@ function NoteDialog({ close }: { close: () => void }) {
       )}
       {(!data || history) && (
         <div className="row end">
+          {history && data && <small className="grow">关闭或另选文件会清空未保存的内容。</small>}
           <button className="outline" disabled={busy} onClick={close}>
             {history ? '完成' : '取消'}
           </button>
+          {history && data && (
+            <button
+              className="primary"
+              disabled={busy || !!undo}
+              onClick={() => {
+                clearFeedback()
+                showHistory(false)
+              }}
+            >
+              继续核对 {data.notes.length} 条
+            </button>
+          )}
         </div>
       )}
     </Modal>

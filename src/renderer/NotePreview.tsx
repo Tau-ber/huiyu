@@ -3,20 +3,26 @@ import {
   acceptsNote,
   sources,
   type Note,
+  type NotePosition,
   type NoteCheck,
   type NoteSource,
   type parseNotes,
 } from '../shared/notes'
 
+export type PreviewData = ReturnType<typeof parseNotes> & { priorBatches?: string[] }
+export type Submission = {
+  notes: (Note & { position: NotePosition })[]
+  reviewed: PreviewData['notes']
+}
 export interface PreviewProps {
-  data: ReturnType<typeof parseNotes>
+  data: PreviewData
   update: (rows: PreviewProps['data']['notes']) => void
   person: string
   source: NoteSource
   busy: boolean
   warn: (message: string) => void
   reset: () => void
-  submit: (notes: Note[]) => void
+  submit: (selection: Submission) => void
 }
 
 type Choice = { picked: Set<number>; notice: string }
@@ -137,7 +143,13 @@ export function NotePreview({
     let live = true
     const id = setTimeout(async () => {
       try {
-        const result = await window.companion.run({ op: 'checkNotes', person, source, notes })
+        const result = await window.companion.run({
+          op: 'checkNotes',
+          person,
+          source,
+          notes,
+          priorBatches: data.priorBatches,
+        })
         if (!live) return
         const current = result.noteChecks
         if (!current || current.length !== notes.length) {
@@ -155,7 +167,7 @@ export function NotePreview({
       live = false
       clearTimeout(id)
     }
-  }, [checks, review, notes, source, person, warn, choose])
+  }, [checks, review, notes, source, person, warn, choose, data.priorBatches])
 
   function change(next: typeof rows) {
     warn('')
@@ -349,7 +361,7 @@ export function NotePreview({
             <button
               className="primary"
               disabled={busy || !selected.length}
-              onClick={() => submit(selected)}
+              onClick={() => submit({ notes: selected, reviewed: rows })}
             >
               确认导入 {selected.length} 条
             </button>

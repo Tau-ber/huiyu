@@ -177,6 +177,7 @@ export type Review = {
 }
 export type Result = {
   noteChecks?: NoteCheck[]
+  importedBatch?: string
   layouts?: LayoutBook
   layoutPreview?: LayoutPreview
   layoutCount?: number

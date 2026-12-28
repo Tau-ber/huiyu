@@ -24,7 +24,7 @@ export type NoteCheck = {
   duplicates?: number[]
 }
 export type NoteCommand = { person: string } & (
-  | { op: 'checkNotes' | 'importNotes'; source: NoteSource; notes: Note[] }
+  | { op: 'checkNotes' | 'importNotes'; source: NoteSource; notes: Note[]; priorBatches?: string[] }
   | { op: 'undoNotes'; batch: string }
 )
 export type Batch = { id: string; at: number; changed: boolean; position?: NotePosition }
