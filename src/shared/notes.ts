@@ -59,6 +59,19 @@ export function validOriginLine(line: string) {
   return !line || (/^[1-9]\d*$/.test(line) && Number(line) <= maxNoteBytes)
 }
 
+// Use the same preview IDs as the request panel. Enabled items may be omitted
+// for this draft, or because recall is paused for this role or conversation.
+export function originGroups(memories: Memory[], query: OriginQuery, preview: ReadonlySet<string>) {
+  const all = findOrigins(memories, query)
+  const enabled = all.filter((m) => m.enabled)
+  return {
+    all,
+    enabled,
+    disabled: all.filter((m) => !m.enabled),
+    included: enabled.filter((m) => preview.has(m.id)),
+  }
+}
+
 // Match every field on the same surviving memory. Positions are local to a batch,
 // so even identical source coordinates can yield several distinct results.
 export function findOrigins(memories: Memory[], { source, day, file, line }: OriginQuery) {

@@ -90,7 +90,7 @@ export function NoteBatchLink({ batch, current, onLocate }: Locate & { batch: Ba
   )
 }
 
-type ImportProps = Locate & { resume?: OriginTarget; close: () => void }
+type ImportProps = Locate & { resume?: OriginTarget; included: ReadonlySet<string>; close: () => void }
 
 function PickUndo({
   batch,
@@ -195,7 +195,7 @@ export function NoteImport(props: ImportProps) {
 }
 
 type Selection = PreviewData & { count: number; bytes: number }
-function NoteDialog({ close, onLocate, resume }: ImportProps) {
+function NoteDialog({ close, onLocate, resume, included }: ImportProps) {
   const { s, run } = useApp()
   const person = s.person
   const role = s.people.find((p) => p.id === person)!
@@ -214,7 +214,7 @@ function NoteDialog({ close, onLocate, resume }: ImportProps) {
   const [partial, pickBatch] = useState('')
   const [expanded, expand] = useState('')
   const [history, showHistory] = useState(!!resume)
-  const [lookup, setLookup] = useState(!!resume?.query)
+  const [lookup, setLookup] = useState(!!resume?.search)
   const lock = useRef(false)
   const batches = useMemo(() => {
     const rows = new Map<
@@ -464,7 +464,7 @@ function NoteDialog({ close, onLocate, resume }: ImportProps) {
       ) : lookup ? (
         <div className="note-scroll note-lookup">
           {guard}
-          <OriginSearch initial={resume?.query} current={resume?.id} {...actions} />
+          <OriginSearch initial={resume?.search} current={resume?.id} preview={included} {...actions} />
         </div>
       ) : history ? (
         <div className="note-scroll">

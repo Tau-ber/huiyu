@@ -324,6 +324,23 @@ dialog[aria-label='导入记忆笔记'] .note-scroll {
 .note-lookup .note-locate {
   grid-row: 1/4;
 }
+.note-scopes {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 4px;
+  padding: 3px;
+  background: var(--mist);
+  border-radius: 10px;
+}
+.note-scopes button {
+  padding: 5px 2px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.note-scopes button[aria-pressed='true'] {
+  background: var(--green);
+  color: white;
+}
 .note-imported {
   font-size: 12px;
   color: var(--soft);

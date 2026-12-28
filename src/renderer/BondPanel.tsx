@@ -110,7 +110,7 @@ export function BondPanel({
       return false
     }
     // Reopening this exact card through its batch should retain the way back.
-    setTarget(!item.query && next === located ? { ...item, query: target?.query } : item)
+    setTarget(!item.search && next === located ? target : item)
     return true
   }
   useEffect(() => {
@@ -139,7 +139,7 @@ export function BondPanel({
     if (result.page) locate({ ...result.page, focus: where.line })
   }
   const blocked = owner.paused || !!room.omitMemory
-  const canRecall = new Set(next.memories.map((m) => m.id))
+  const canRecall = useMemo(() => new Set(next.memories.map((m) => m.id)), [next])
   const matches = located
     ? [located]
     : memories
@@ -361,6 +361,7 @@ export function BondPanel({
                 {importing && (
                   <NoteImport
                     key={person}
+                    included={canRecall}
                     onLocate={locateNote}
                     resume={importing.resume}
                     close={() => setImporting(undefined)}
@@ -369,7 +370,7 @@ export function BondPanel({
               </div>
               {located ? (
                 <div className="row spread">
-                  {target?.query ? (
+                  {target?.search ? (
                     <button className="bond-link" onClick={() => setImporting({ resume: target })}>
                       返回查找结果
                     </button>
@@ -423,6 +424,7 @@ export function BondPanel({
                       <input
                         type="checkbox"
                         aria-label="启用此记忆"
+                        id={located ? 'located-memory-enabled' : undefined}
                         checked={m.enabled}
                         onChange={(e) => {
                           if (e.target.checked) {
@@ -444,6 +446,11 @@ export function BondPanel({
                           void run({ op: 'memory', ...m, person, enabled: e.target.checked })
                         }}
                       />
+                      {located && (
+                        <label htmlFor="located-memory-enabled">
+                          <small>启用此记忆</small>
+                        </label>
+                      )}
                       <small className="grow">
                         <MemoryInfo memory={m} />
                       </small>

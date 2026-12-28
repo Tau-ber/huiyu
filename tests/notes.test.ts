@@ -3,6 +3,7 @@ import { indexNotes, keepAfterAppend, remainingNotes } from '../src/shared/note-
 import assert from 'node:assert/strict'
 import {
   findOrigins,
+  originGroups,
   batchMemory,
   parseNotes,
   noteProblem,
@@ -45,6 +46,38 @@ test('跨批查找按同一条的来源、笔记日期和原位置精确匹配�
   assert.deepEqual(ids({ source: 'Codex', day: '2026-06-19' }), [])
   for (const line of ['0', '-1', '46.0', '4.6e1', '46 行', '524289']) assert.deepEqual(ids({ line }), [])
   assert.deepEqual(memories, before)
+})
+
+test('跨批先限定导入范围再按状态筛选，带入只认预览中的同一条已启用记忆', () => {
+  const imported = (id: string, at: number, enabled: boolean) => ({
+    id,
+    text: '同文',
+    enabled,
+    origin: 'Codex',
+    importBatch: { id, at, changed: true, position: { fileNumber: 1, line: 4 } },
+  })
+  const first = imported('a', 1, true)
+  const second = imported('b', 2, true)
+  const off = imported('c', 3, false)
+  const manual = { ...first, id: 'manual', importBatch: undefined }
+  const legacy = { ...first, id: 'old', importBatch: { id: 'old', at: 0, changed: true } }
+  const rows = [first, second, off, manual, legacy]
+  const before = structuredClone(rows)
+  const position = { source: 'Codex', day: '', file: '1', line: '4' }
+  const preview = new Set(['a', 'c', 'manual', 'old'])
+  assert.deepEqual(originGroups(rows, position, preview), {
+    all: [off, second, first],
+    enabled: [second, first],
+    disabled: [off],
+    included: [first],
+  })
+  const query = { ...position, file: '', line: '' }
+  assert.deepEqual(originGroups(rows, query, preview).included, [first, legacy])
+  const paused = originGroups(rows, query, new Set())
+  assert.deepEqual(paused.included, [])
+  assert.deepEqual(paused.enabled, [second, first, legacy])
+  assert.deepEqual(originGroups(rows, { ...query, line: '0' }, preview).all, [])
+  assert.deepEqual(rows, before)
 })
 
 test('从批次定位只认当前角色、原批次与条目，失效时不回退到同文或同位置', () => {

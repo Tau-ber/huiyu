@@ -82,6 +82,77 @@ const accept = async (n) => {
   )
 }
 
+async function verifyOriginScopes() {
+  await launch()
+  const rows = Array.from({ length: 42 }, (_, i) => '植物观察记录 ' + String(i + 1).padStart(2, '0'))
+  const hits = panel().getByRole('list', { name: '跨批查找结果' })
+  const count = panel().locator('.note-pager [role=status]')
+  await open()
+  await start()
+  await click('Codex')
+  await upload(['topic.md', rows.join('\n')])
+  await visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+  await click('选择无冲突项')
+  await accept(rows.length)
+  await click('完成')
+  await click('显示更多 · 还剩 2 条')
+  for (const text of rows) {
+    await mem(text).getByLabel('启用此记忆').click()
+    await visible(mem(text).getByRole('checkbox', { checked: true }))
+  }
+  await toggle('允许当前会话使用记忆', false)
+  await start()
+  await click('导入记录 · 1')
+  await click('跨批查找')
+  await click('下次带入 0')
+  await visible(hits.getByText(/没有匹配/))
+  await click('已启用 42')
+  await click('下一页')
+  await click('下一页')
+  await shot('enabled-page', 720, 550)
+  const removed = []
+  for (const [n, expected] of [
+    [41, '3 / 3'],
+    [40, '2 / 2'],
+  ]) {
+    const text = await hits.locator('li div').first().innerText()
+    removed.push(text)
+    await hits.getByText('定位记忆').first().click()
+    const located = page.getByRole('group', { name: '已定位的记忆' })
+    assert.equal(await located.locator('.raw').innerText(), text)
+    await toggle('启用此记忆', false)
+    await click('返回查找结果')
+    await visible(panel().getByRole('button', { name: '已启用 ' + n, pressed: true }))
+    assert.equal(await count.innerText(), n + ' 条 · 第 ' + expected + ' 页')
+    assert.equal(await hits.locator('li[aria-current=true]').count(), 0)
+  }
+  await click('已停用 2')
+  assert.deepEqual((await hits.locator('li div').allTextContents()).sort(), removed.sort())
+  await click('清除条件')
+  assert.equal(await count.innerText(), '42 条 · 第 1 / 3 页')
+  await click('完成')
+  await toggle('允许当前会话使用记忆', true)
+  await start()
+  await click('导入记录 · 1')
+  await click('跨批查找')
+  await click('下次带入 40')
+  assert.equal(await count.innerText(), '40 条 · 第 1 / 2 页')
+  await click('完成')
+  assert.deepEqual(
+    (await snapshot()).memories
+      .filter((m) => !m.enabled)
+      .map((m) => m.text)
+      .sort(),
+    removed,
+  )
+  assert.deepEqual(errors, [])
+  await app.close()
+  app = undefined
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir)
+  console.log('通过 · 暂停会话不改启用状态，跨批 42 条逐项停用后保持原页或回到末页，不高亮替代项')
+}
+
 async function verifySelectedUndo() {
   const restart = async () => {
     await close()
@@ -3103,6 +3174,7 @@ async function verifyRuleSections(otherMemories) {
 }
 
 try {
+  await verifyOriginScopes()
   await verifySelectedUndo()
   await verifyProfileSummary()
   await verifyFeedbackNotes()
