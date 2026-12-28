@@ -1366,6 +1366,13 @@ async function verifyPendingDraft() {
   assert.ok(!(await choose(2).isChecked()))
   await panel().getByLabel('第 2 条内容').fill('稍后保存的改稿')
   await ready()
+  // The opposite preference wasn't selected. Its file has just changed source.
+  const peer = panel().locator('#note-conflict-0')
+  assert.match(await peer.innerText(), /我讨厌石榴/)
+  assert.match(await peer.innerText(), /同批待核 · Claude Code · 文件 2 · 第 2 行/)
+  assert.ok(!(await choose(1).isChecked()))
+  assert.ok(await named('确认导入 0 条').isDisabled())
+  await choose(1).check()
   await accept(1)
   await click('跨批查找')
   assert.ok(await named('定位记忆').isDisabled())
