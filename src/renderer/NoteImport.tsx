@@ -88,6 +88,9 @@ function NoteDialog({ close }: { close: () => void }) {
   const role = s.people.find((p) => p.id === person)!
   const file = useRef<HTMLInputElement>(null)
   const [source, change] = useState<NoteSource>('Codex')
+  const [appendSource, setAppendSource] = useState<NoteSource>()
+  const incoming = appendSource ?? source
+  const picker = useRef<HTMLSelectElement>(null)
   const [data, preview] = useState<Selection>()
   const selection = useNoteChoice()
   const choose = selection[1]
@@ -126,12 +129,40 @@ function NoteDialog({ close }: { close: () => void }) {
   function reset() {
     expand('')
     preview(undefined)
+    setAppendSource(undefined)
     choose({ picked: new Set(), notice: '' })
     warn('')
     report('')
     ask('')
   }
-  async function load(files: File[]) {
+  function append(checking: boolean) {
+    if (data?.count === maxNoteFiles) return <small className="note-append">已选满 {maxNoteFiles} 份</small>
+    return (
+      <div className="row note-append">
+        <label className="row">
+          追加来源
+          <select
+            ref={picker}
+            aria-label="追加来源"
+            disabled={busy}
+            value={incoming}
+            onChange={(e) => {
+              setAppendSource(e.target.value as NoteSource)
+              warn('')
+            }}
+          >
+            {sources.map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+        </label>
+        <button disabled={busy || checking} onClick={() => file.current?.click()}>
+          追加文件
+        </button>
+      </div>
+    )
+  }
+  async function load(files: File[], origin: NoteSource) {
     if (!files.length || busy) return
     warn('')
     work(true)
@@ -140,8 +171,15 @@ function NoteDialog({ close }: { close: () => void }) {
       const count = offset + files.length
       const bytes = files.reduce((total, f) => total + f.size, data?.bytes ?? 0)
       if (count > maxNoteFiles || bytes > maxNoteBytes) throw Error('一次最多 20 份笔记，合计 512 KB。')
-      if (!files.every((f) => acceptsNote(source, f.name)))
-        throw Error('请检查来源和文件名。不支持规则文件或会话日志。')
+      const invalid = files.findIndex((f) => !acceptsNote(origin, f.name))
+      if (invalid >= 0) {
+        const which = files.length > 1 ? `本次第 ${invalid + 1} 份文件不符合要求。` : ''
+        const hint =
+          origin === 'OpenClaw'
+            ? 'OpenClaw 只接受 MEMORY.md 或日期日记。'
+            : `${origin} 请选择可读笔记，避开规则文件和会话日志。`
+        throw Error(which + hint + (data ? '请核对追加来源和文件名。' : '请核对来源和文件名。'))
+      }
       const input = []
       for (const f of files) {
         try {
@@ -153,7 +191,7 @@ function NoteDialog({ close }: { close: () => void }) {
           throw Error('无法读取，请选择 UTF-8 文本笔记。')
         }
       }
-      const parsed = parseNotes(source, input)
+      const parsed = parseNotes(origin, input)
       if (!parsed.notes.length && parsed.ruleLines)
         throw Error(`所选文件已排除规则章节中的 ${parsed.ruleLines} 行，没有可预览的正文。`)
       if (!parsed.notes.length) throw Error('没有可预览的正文。请直接选择主题笔记，链接不会自动打开。')
@@ -166,7 +204,7 @@ function NoteDialog({ close }: { close: () => void }) {
           const picked = keepAfterAppend(data.notes, old.picked, parsed.notes)
           const notice =
             picked.size === old.picked.size
-              ? '已追加笔记，原勾选保留。可按文件筛选。'
+              ? `已追加 ${origin} 笔记，原勾选保留。可切换文件或清空搜索查看。`
               : '追加后发现重复，已取消相关勾选，请重新核对。'
           return { picked, notice }
         })
@@ -182,6 +220,8 @@ function NoteDialog({ close }: { close: () => void }) {
       warn(e instanceof Error ? e.message : '读取失败，请重试。')
     } finally {
       work(false)
+      if (data)
+        requestAnimationFrame(() => (picker.current ?? document.getElementById('note-origins'))?.focus())
     }
   }
   async function submit(batch?: string, selected: Note[] = []) {
@@ -222,7 +262,7 @@ function NoteDialog({ close }: { close: () => void }) {
         onChange={(e) => {
           const files = Array.from(e.target.files ?? [])
           e.target.value = ''
-          void load(files)
+          void load(files, incoming)
         }}
       />
       <div className="row spread note-role">
@@ -321,11 +361,10 @@ function NoteDialog({ close }: { close: () => void }) {
         </div>
       ) : data && data.notes.length > maxNotes ? (
         <NoteSegments
-          key={data.count}
           count={data.count}
           update={(notes) => preview({ ...data, notes })}
           selection={selection}
-          append={() => file.current?.click()}
+          append={append}
           data={data}
           source={source}
           person={person}
@@ -339,7 +378,7 @@ function NoteDialog({ close }: { close: () => void }) {
           selection={selection}
           data={data}
           update={(notes) => preview({ ...data, notes })}
-          append={() => file.current?.click()}
+          append={append}
           person={person}
           source={source}
           busy={busy}

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { indexNotes } from '../shared/note-index'
-import { maxNoteFiles, maxNotes, type NoteCheck, type NoteSource } from '../shared/notes'
-import { NotePreview, NoteFiles, type PreviewProps, type SelectionState } from './NotePreview'
+import { maxNotes, type NoteCheck, type NoteSource } from '../shared/notes'
+import { NotePreview, NoteFiles, type PreviewProps, type AppendProps } from './NotePreview'
 
-type Props = PreviewProps & { append: () => void; count: number; selection: SelectionState }
+type Props = PreviewProps & AppendProps & { count: number }
 type Rows = Props['data']['notes']
 
 function jumpToEnd(list: HTMLDivElement) {
@@ -220,11 +220,14 @@ export function NoteSegments(props: Props) {
             文件来源
           </button>
         )}
-        {!comparing && (
-          <button disabled={busy || count >= maxNoteFiles} onClick={append}>
-            追加文件
-          </button>
-        )}
+        <button
+          disabled={busy || !selected.size}
+          onClick={() => {
+            choose({ picked: new Set(), notice: '已清空各段勾选。' })
+          }}
+        >
+          清空选择
+        </button>
       </div>
       {comparing ? (
         <div className="row spread">
@@ -393,16 +396,9 @@ export function NoteSegments(props: Props) {
       </div>
       <small role="status">{notice || '跨段保留勾选。下一步可改写和核对，确认导入前不会保存。'}</small>
       <div className="row end">
+        {!comparing && append(!!total && !checks)}
         <button onClick={reset} disabled={busy}>
           重新选择
-        </button>
-        <button
-          disabled={busy || !selected.size}
-          onClick={() => {
-            choose({ picked: new Set(), notice: '已清空各段勾选。' })
-          }}
-        >
-          清空选择
         </button>
         <button
           className="primary"

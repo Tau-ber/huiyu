@@ -17,6 +17,18 @@ dialog[aria-label='导入记忆笔记'] .note-scroll {
   border-top: 1px solid var(--line);
   padding-top: 10px;
 }
+.note-append {
+  margin-right: auto;
+  color: var(--green);
+  white-space: nowrap;
+}
+.note-append select {
+  padding: 6px 8px;
+}
+.note-append button {
+  background: var(--mist);
+  color: var(--green);
+}
 .note-rules {
   flex-shrink: 0;
   color: var(--green);

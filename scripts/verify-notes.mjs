@@ -82,6 +82,129 @@ const accept = async (n) => {
   )
 }
 
+async function verifyAppendSources() {
+  const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+  const segment = () => visible(panel().locator('[aria-label="分段预览"][aria-busy="false"]'))
+  const origin = panel().getByLabel('追加来源')
+  const append = async (...files) => {
+    const chooser = page.waitForEvent('filechooser')
+    await click('追加文件')
+    await (
+      await chooser
+    ).setFiles(
+      files.map(([name, body]) => ({ name, mimeType: 'text/markdown', buffer: Buffer.from(body) })),
+    )
+  }
+  const diary = ['2026-06-18.md', '# 周末\n- 去看海\n- 我喜欢石榴\n- 集邮']
+  const summary = [
+    'memory_summary.md',
+    ['# 2026-06-19', '晨读', '集邮。', ...Array.from({ length: 115 }, (_, i) => '行程 ' + i)].join('\n'),
+  ]
+  const topic = ['topic.md', '# 2026-06-20\n[目录](index.md)\n我讨厌石榴']
+  const first = panel().getByLabel('第 1 条内容', { exact: true })
+  await start()
+  await click('OpenClaw')
+  await upload(diary)
+  await first.fill('周六去看海')
+  await click('选择无冲突项')
+  assert.equal(await origin.inputValue(), 'OpenClaw')
+  await append(summary)
+  await visible(panel().getByRole('alert').filter({ hasText: 'OpenClaw' }))
+  await shot('append-invalid', 720, 550)
+  await origin.selectOption('Codex')
+  await origin.focus()
+  await origin.press('Tab')
+  assert.ok(await named('追加文件').evaluate((el) => el === document.activeElement))
+  await append()
+  assert.equal(await origin.inputValue(), 'Codex')
+  assert.equal(await first.inputValue(), '周六去看海')
+  assert.ok(await named('确认导入 3 条').isEnabled())
+  await shot('append-before')
+  await append(summary)
+  await visible(choose(120))
+  await ready()
+  assert.equal(await choose(121).count(), 0)
+  assert.equal(await first.inputValue(), '周六去看海')
+  assert.ok((await choose(1).isChecked()) && (await choose(2).isChecked()))
+  assert.ok(!(await choose(3).isChecked()) && !(await choose(5).isChecked()))
+  await choose(4).check()
+  await choose(5).check()
+  await origin.selectOption('Claude Code')
+  await append(topic, ['AGENTS.md', '跳过'])
+  await visible(panel().getByRole('alert').filter({ hasText: '本次第 2 份' }))
+  assert.equal(await origin.inputValue(), 'Claude Code')
+  assert.ok(await named('确认导入 4 条').isEnabled())
+  await shot('append-retry')
+  await append(topic)
+  await segment()
+  assert.equal(await origin.inputValue(), 'Claude Code')
+  assert.equal(await panel().locator('#body-0').innerText(), '周六去看海')
+  await click('末条')
+  await choose(121).check()
+  const search = panel().getByLabel('查找正文或日期')
+  await search.fill('石榴')
+  await segment()
+  await origin.selectOption('Codex')
+  await append(['more.md', '夜跑'])
+  const filter = panel().getByLabel('筛选文件')
+  await filter.locator('option[value="3"]').waitFor({ state: 'attached' })
+  await segment()
+  assert.equal(await search.inputValue(), '石榴')
+  assert.ok((await choose(2).isChecked()) && (await choose(121).isChecked()))
+  assert.equal(await panel().locator('.note-row').count(), 2)
+  await shot('append-filter', 720, 550)
+  await search.fill('')
+  await filter.selectOption('3')
+  await visible(panel().locator('#file-121').filter({ hasText: 'Codex · 文件 4' }))
+  await click('核对已选 5 / 120')
+  await ready()
+  assert.equal(await origin.count(), 0)
+  assert.ok(!(await choose(2).isChecked()) && !(await choose(5).isChecked()))
+  assert.ok(await named('确认导入 3 条').isEnabled())
+  await choose(5).check()
+  assert.deepEqual(await panel().locator('.note-location').allTextContents(), [
+    '第 1 条 · OpenClaw · 文件 1 · 第 2 行',
+    '第 2 条 · OpenClaw · 文件 1 · 第 3 行',
+    '第 3 条 · Codex · 文件 2 · 第 2 行',
+    '第 4 条 · Codex · 文件 2 · 第 3 行',
+    '第 5 条 · Claude Code · 文件 3 · 第 3 行',
+  ])
+  await shot('append-review', 1100, 900)
+  assert.equal((await snapshot()).memories.length, 0)
+  console.log(
+    '通过 · 先选 OpenClaw，追加 Codex、Claude Code。取消与错选保留改稿，120 到 121 条查重、冲突重选，分段再追加保留搜索',
+  )
+
+  await accept(4)
+  await click('完成')
+  await close()
+  await app.close()
+  await launch()
+  await open()
+  const saved = (await snapshot()).memories
+  assert.deepEqual(
+    saved.map((m) => [m.text, m.origin, m.importBatch.position.fileNumber, m.importBatch.position.line]),
+    [
+      ['周六去看海', 'OpenClaw · 2026-06-18', 1, 2],
+      ['晨读', 'Codex · 2026-06-19', 2, 2],
+      ['集邮。', 'Codex · 2026-06-19', 2, 3],
+      ['我讨厌石榴', 'Claude Code · 2026-06-20', 3, 3],
+    ],
+  )
+  assert.ok(saved.every((m) => !m.enabled && m.importBatch.id === saved[0].importBatch.id))
+  await start()
+  await click('导入记录 · 1')
+  await click('查看来源')
+  await shot('append-history')
+  await click('收起来源')
+  await click('撤销这批')
+  await click('确认撤销 4 条')
+  await visible(panel().getByText(/已撤销 4 条/))
+  await click('完成')
+  assert.equal((await snapshot()).memories.length, 0)
+  console.log('通过 · 混合追加确认后重启仅保留所选四条，默认停用，三来源日期和原行号一致，撤销后为空')
+}
+
 async function verifyConflictEdits() {
   const before = (await snapshot()).memories
   const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
@@ -1192,6 +1315,7 @@ try {
   await launch()
   const original = await snapshot()
   await open()
+  await verifyAppendSources()
   await click('添加记忆')
   await q('.bond-editor textarea').fill('我喜欢乌龙茶')
   await click('保存记忆')

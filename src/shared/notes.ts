@@ -175,7 +175,15 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
         skipped++
         continue
       }
-      notes.push({ file: name, fileIndex, line: index + 1, day: dates.at(-1)!.day, original: text, text })
+      notes.push({
+        source,
+        file: name,
+        fileIndex,
+        line: index + 1,
+        day: dates.at(-1)!.day,
+        original: text,
+        text,
+      })
     }
   }
   return { notes, skipped, ruleLines }

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   acceptsNote,
   sources,
@@ -25,7 +25,10 @@ const empty = (): Choice => ({ picked: new Set(), notice: '' })
 export function useNoteChoice() {
   return useState(empty)
 }
-export type SelectionState = ReturnType<typeof useNoteChoice>
+export type AppendProps = {
+  append: (checking: boolean) => ReactNode
+  selection: ReturnType<typeof useNoteChoice>
+}
 
 // Include the whole chain for comparison, but switching a checkbox replaces
 // only direct matches. An edit can bridge two otherwise independent originals.
@@ -95,7 +98,7 @@ export function NotePreview({
   submit,
 }: PreviewProps &
   (
-    | { append: () => void; selection: SelectionState; returnToList?: never; baseline?: never }
+    | (AppendProps & { returnToList?: never; baseline?: never })
     | {
         append?: never
         selection?: never
@@ -337,9 +340,7 @@ export function NotePreview({
               </button>
             ) : (
               <>
-                <button disabled={busy || !checks} onClick={append}>
-                  追加文件
-                </button>
+                {append(!checks)}
                 <button disabled={busy} onClick={reset}>
                   重新选择
                 </button>

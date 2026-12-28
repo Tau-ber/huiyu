@@ -3,6 +3,31 @@ import { indexNotes, keepAfterAppend } from '../src/shared/note-index'
 import assert from 'node:assert/strict'
 import { parseNotes, noteProblem, noteOrigin, acceptsNote, sources } from '../src/shared/notes'
 
+test('每次读取按本次来源检查文件名并标注每一行，同名笔记不会沿用先前工具', () => {
+  const diary = { name: '2026-06-18.md', body: '周六去看海' }
+  const summary = { name: 'memory_summary.md', body: '晨读' }
+  const topic = { name: 'topic.md', body: '远足' }
+  const shared = { name: 'MEMORY.md', body: '练琴\n看展' }
+  for (const rejected of [summary, topic]) {
+    assert.throws(() => parseNotes('OpenClaw', [diary, rejected]), /对应来源/)
+  }
+  for (const [source, first] of [
+    ['OpenClaw', diary],
+    ['Codex', summary],
+    ['Claude Code', topic],
+  ] as const) {
+    const { notes } = parseNotes(source, [first, shared])
+    assert.deepEqual(
+      notes.map((n) => [n.source, n.fileIndex, n.line]),
+      [
+        [source, 0, 1],
+        [source, 1, 1],
+        [source, 1, 2],
+      ],
+    )
+  }
+})
+
 test('只解析选中的正文，不加载索引链接、注释、代码或规则', () => {
   const { notes } = parseNotes('Claude Code', [
     {
