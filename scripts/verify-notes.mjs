@@ -287,6 +287,15 @@ async function verifyFeedbackNotes() {
   ]
   const fact = '我喜欢石榴'
   const topic = ['topic.md', fact]
+  const ruleFiles = [
+    ['Codex', 'memory_summary.md', '"type": "rule"'],
+    ['Claude Code', 'topic.md', "'type': 'instruction'"],
+    ['OpenClaw', '2026-06-22.md', 'type : system'],
+  ]
+  const rejectRule = async (name, field) => {
+    await upload([name, '---\n' + field + '\n---\n我喜欢蓝色纸鸢'])
+    await visible(panel().getByRole('alert').filter({ hasText: '不支持规则文件。' }))
+  }
   const restart = async () => {
     await close()
     await app.close()
@@ -310,6 +319,14 @@ async function verifyFeedbackNotes() {
   }
   await launch()
   await open()
+  for (const [source, name, field] of ruleFiles) {
+    await start()
+    await click(source)
+    await rejectRule(name, field)
+    assert.equal(await panel().locator('textarea').count(), 0)
+    await page.keyboard.press('Escape')
+    await panel().waitFor({ state: 'hidden' })
+  }
   await pick()
   await page.keyboard.press('Escape')
   await panel().waitFor({ state: 'hidden' })
@@ -354,6 +371,14 @@ async function verifyFeedbackNotes() {
   await edit.fill('我在练习 feedback 的读音')
   await ready()
   await choose(1).check()
+  for (const [source, name, field] of ruleFiles) {
+    await panel().getByLabel('追加来源').selectOption(source)
+    await rejectRule(name, field)
+    assert.equal(await panel().locator('textarea').count(), 1)
+    assert.equal(await edit.inputValue(), '我在练习 feedback 的读音')
+    assert.ok(await choose(1).isChecked())
+  }
+  console.log('通过 · 三来源首次选择及追加均拒绝带引号或冒号前空白的规则类型，保留原改稿和勾选')
   await panel().getByLabel('追加来源').selectOption('Claude Code')
   await upload(feedback)
   await visible(panel().getByRole('alert').filter({ hasText: '已跳过 1 份反馈笔记' }))

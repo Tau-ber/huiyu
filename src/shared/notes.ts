@@ -108,8 +108,10 @@ const listMarker = /^(?:[-*+]|\d+[.)])\s+/
 // Match a complete field label, including "**Session Key:**" and "**Session Key**:".
 const sessionField = /^(?:\*\*|__)?session[ \t]+(?:key|id)(?:\*\*|__)?\s*[:：]/i
 const sessionSource = /^(?:\*\*|__)?source(?:\*\*|__)?\s*[:：]/i
-const feedbackType =
-  /^(?:type|"type"|'type')[ \t]*:[ \t]*(?:feedback|"feedback"|'feedback')(?:[ \t]+#.*)?[ \t]*$/i
+// Only a top-level field in the opening header. Both checks use the same key syntax.
+const typeField = /^(?:type|"type"|'type')[ \t]*:/i
+const feedbackType = /^[ \t]*(?:feedback|"feedback"|'feedback')(?:[ \t]+#.*)?[ \t]*$/i
+const ruleType = /^\s*["']?(?:rule|instruction|agent|skill|prompt|system)/i
 const applyField = /^(?:\*\*|__)?how[ \t]+to[ \t]+apply(?:\*\*|__)?[ \t]*[:：](?:\*\*|__)?/i
 
 // A task log can wrap its location fields onto separate lines. Match record
@@ -291,11 +293,15 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
       if (end < 0) throw Error('笔记开头的资料栏没有结束。')
       let feedback = false
       for (const line of lines.slice(1, end)) {
-        if (feedbackType.test(line)) feedback = true
+        const key = typeField.exec(line)
+        if (key) {
+          const value = line.slice(key[0].length)
+          if (ruleType.test(value)) throw Error('不支持规则文件。')
+          if (feedbackType.test(value)) feedback = true
+          continue
+        }
         const match = line.match(/^(?:date|created|updated):\s*["']?(\d{4}-\d\d-\d\d)(?:\b|T)/i)
         if (match && validDay(match[1])) fileDay = match[1]
-        if (/^type:\s*["']?(?:rule|instruction|agent|skill|prompt|system)/i.test(line))
-          throw Error('不支持规则文件。')
       }
       // A feedback file can start with an unlabeled directive, before Why
       // and How to apply. Keep its file slot, never its body or definitions.

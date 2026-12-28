@@ -962,6 +962,36 @@ test('大批同目标笔记只取一条待核依据，查找跳过全部已选�
   assert.equal(outside(rows[1]), rows[120])
 })
 
+test('资料栏顶层规则类型接受带引号的键和冒号前空白，合选也整次拒绝', () => {
+  for (const source of sources) {
+    const name = 'MEMORY.md'
+    const fact = { name, body: '周末画水彩' }
+    const read = (field: string) =>
+      parseNotes(source, [fact, { name, body: '\uFEFF---\r\n' + field + '\r\n---\r\n我喜欢纸鸢' }])
+    for (const key of ['type', '"type"', "'type'"])
+      for (const space of ['', ' ', '\t'])
+        for (const value of ['"rule"', "'instruction'", 'system', 'agents', 'SKILL', 'prompt_template'])
+          assert.throws(() => read(key + space + ': ' + value), /不支持规则文件/)
+    for (const field of ['"TYPE" : rule\ntype: feedback', 'type: feedback\n"type": rule'])
+      assert.throws(() => read(field), /不支持规则文件/)
+  }
+})
+
+test('只检查开头的顶层类型，保留普通类型、相似字段、嵌套字段和正文里的示例', () => {
+  for (const source of sources) {
+    const name = 'MEMORY.md'
+    const lines = ['我喜欢青梅', '我在笔记中见过 type: rule 这个字段', '"type": "rule"']
+    for (const field of ['"type": "user"', "'type' : project", 'subtype: rule', 'type_name: prompt']) {
+      const body = ['---', field, 'example:', '  "type": "rule"', '---', ...lines].join('\n')
+      const result = parseNotes(source, [{ name, body }])
+      assert.deepEqual(
+        result.notes.map((n) => [n.text, n.line]),
+        lines.map((line, i) => [line, i + 6]),
+      )
+    }
+  }
+})
+
 test('只跳过资料栏明确标注的反馈文件，保留同名事实文件及原位置', () => {
   const name = 'MEMORY.md'
   for (const source of sources) {
