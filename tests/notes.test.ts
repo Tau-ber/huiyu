@@ -1082,3 +1082,127 @@ test('操作章节遵循标题层级，代码和注释中的字段不生效，�
     ],
   )
 })
+
+test('摘要格式由开头与整行标题共同确定，同名普通笔记、正文提词和单独版本不受影响', () => {
+  const name = 'memory_summary.md'
+  const normal = [
+    'v1',
+    '读书记录',
+    '## General Tips',
+    '我在练习 General Tips 的发音',
+    '## Older Memory Topics',
+    '我喜欢 Older Memory Topics 这一章',
+    'desc: 蓝色画册',
+  ]
+  const keep = normal.filter((line) => !line.startsWith('#'))
+  for (const b of [
+    normal,
+    ['~~~', 'v1', '## User Profile', '~~~', ...normal],
+    ['<!--', 'v1', '## User Profile', '-->', ...normal],
+  ]) {
+    const { notes } = parseNotes('Codex', [{ name, body: b.join('\n') }])
+    assert.deepEqual(
+      notes.map((n) => n.text),
+      keep,
+    )
+  }
+  for (const body of [
+    'v1',
+    '我喜欢青梅',
+    'v1\n## User Profile 示例\n晨读',
+    '## User Profile\n我喜欢看海',
+  ]) {
+    const { notes } = parseNotes('Codex', [{ name, body }])
+    assert.deepEqual(
+      notes.map((n) => n.text),
+      body.split('\n').filter((line) => !line.startsWith('#')),
+    )
+  }
+})
+
+test('v1 摘要保留档案与偏好，跳过提示、目录及子标题，过滤不污染日期、引用或后一文件', () => {
+  const body = [
+    '\uFEFF---',
+    'date: 2026-06-02',
+    '---',
+    '',
+    'v1',
+    '',
+    '## User Profile',
+    '[蓝桥]',
+    '## General Tips',
+    '导出先列清单',
+    '### User preferences',
+    '子标题不结束提示',
+    '## Older Memory Topics',
+    '### 示例',
+    '#### 2026-06-03',
+    '- 合成目录条目',
+    '  - desc: 旧流程入口',
+    '  - learnings: 先查样例',
+    '[蓝桥]: other.md',
+    '## User preferences',
+    '我喜欢栀子',
+    '## General Tips for reading',
+    '晨读',
+    '## Memory Topics',
+    '目录一',
+    '## Recent Memory Topics',
+    '目录二',
+  ].join('\r\n')
+  for (const source of sources) {
+    const name = 'MEMORY.md'
+    const result = parseNotes(source, [
+      { name, body },
+      { name, body: '## General Tips\n周末游泳' },
+    ])
+    assert.equal(result.skipped, 9)
+    assert.deepEqual(
+      result.notes.map((n) => [n.text, n.day, n.fileIndex, n.line]),
+      [
+        ['[蓝桥]', '2026-06-02', 0, 8],
+        ['我喜欢栀子', '2026-06-02', 0, 21],
+        ['晨读', '2026-06-02', 0, 23],
+        ['周末游泳', '', 1, 2],
+      ],
+    )
+  }
+})
+
+test('摘要里的下划线标题、注释和围栏按原层级处理，重复目录仍可恢复正文', () => {
+  const body = [
+    'V1',
+    'User Profile',
+    '===',
+    '清晨看海',
+    '**General Tips**',
+    '---',
+    '~~~',
+    '## User preferences',
+    '~~~',
+    '<!--',
+    '## 日记',
+    '-->',
+    '先列清单',
+    'Older Memory Topics',
+    '---',
+    '### 示例',
+    '- 旧话题',
+    'User preferences',
+    '---',
+    '喜欢花茶',
+    '## GENERAL   TIPS <!-- 示例 -->',
+    '不要导入',
+    '## 个人记录',
+    '午后散步',
+  ].join('\n')
+  const result = parseNotes('Codex', [{ name: 'renamed.txt', body }])
+  assert.deepEqual(
+    result.notes.map((n) => [n.text, n.line]),
+    [
+      ['清晨看海', 4],
+      ['喜欢花茶', 20],
+      ['午后散步', 24],
+    ],
+  )
+})

@@ -82,6 +82,135 @@ const accept = async (n) => {
   )
 }
 
+async function verifyProfileSummary() {
+  const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+  const restart = async () => {
+    await close()
+    await app.close()
+    await launch()
+    await open()
+  }
+  const body = [
+    'v1',
+    '## User Profile',
+    '我喜欢青梅',
+    '## General Tips',
+    '- 每次导出先列清单',
+    '## Older Memory Topics',
+    '### 示例工程',
+    '- 合成目录条目',
+    '  - desc: 旧流程入口',
+    '  - learnings: 先查样例',
+    '## User preferences',
+    '我喜欢栀子',
+  ].join('\n')
+  await launch()
+  await open()
+  await start()
+  await click('Codex')
+  await upload(['memory_summary.md', body])
+  await ready()
+  assert.deepEqual(
+    await panel()
+      .locator('textarea')
+      .evaluateAll((rows) => rows.map((r) => r.value)),
+    ['我喜欢青梅', '我喜欢栀子'],
+  )
+  assert.deepEqual(await panel().locator('.note-location').allTextContents(), [
+    '第 1 条 · Codex · 文件 1 · 第 3 行',
+    '第 2 条 · Codex · 文件 1 · 第 12 行',
+  ])
+  await visible(panel().getByText(/已略过 5 行/))
+  await shot('profile-filter')
+  await panel().getByLabel('追加来源').selectOption('Claude Code')
+  await upload(['topic.md', '我喜欢青梅\n周末学陶艺'])
+  await visible(choose(4))
+  await ready()
+  await panel().getByLabel('追加来源').selectOption('OpenClaw')
+  await upload(['2026-06-22.md', '我不喜欢栀子\n清晨看日出'])
+  await visible(choose(6))
+  await ready()
+  await visible(panel().getByText('同批待核 · Codex · 文件 1 · 第 12 行'))
+  await visible(panel().getByText('同批待核 · OpenClaw · 文件 3 · 第 1 行'))
+  await click('选择无冲突项')
+  const picks = () =>
+    panel()
+      .getByRole('checkbox', { checked: true })
+      .evaluateAll((rows) => rows.map((r) => r.getAttribute('aria-label')))
+  assert.deepEqual(await picks(), ['选择第 4 条', '选择第 6 条'])
+  await click('对照第 1 条的重复项')
+  await choose(3).check()
+  await choose(1).check()
+  assert.ok(!(await choose(3).isChecked()))
+  await click('完成对照')
+  await ready()
+  assert.deepEqual(await picks(), ['选择第 1 条', '选择第 4 条', '选择第 6 条'])
+  await shot('profile-picked', 1100, 890)
+  await accept(3)
+  await click('完成')
+  await restart()
+  const saved = (await snapshot()).memories
+  assert.deepEqual(
+    saved.map((m) => [m.text, m.origin, m.enabled, m.importBatch.position]),
+    [
+      ['我喜欢青梅', 'Codex', false, { fileNumber: 1, line: 3 }],
+      ['周末学陶艺', 'Claude Code', false, { fileNumber: 2, line: 2 }],
+      ['清晨看日出', 'OpenClaw · 2026-06-22', false, { fileNumber: 3, line: 2 }],
+    ],
+  )
+  assert.equal(new Set(saved.map((m) => m.importBatch.id)).size, 1)
+  await click('下次请求')
+  const details = q('.bond details').first()
+  if (!(await details.evaluate((el) => el.open))) await details.locator('summary').click()
+  assert.doesNotMatch(
+    await details.innerText(),
+    /青梅|栀子|陶艺|日出|导出先列|旧流程入口|合成目录|先查样例/,
+  )
+  await click('记忆')
+  console.log('通过 · v1 摘要保留第 3 与 12 行，跨源去重与相反偏好、手选来源、重启停用、位置和请求预览')
+  await start()
+  await click('导入记录 · 1')
+  await click('查看来源')
+  const row = panel().locator('.note-origins li').filter({ hasText: '周末学陶艺' })
+  await visible(row.getByText('Claude Code · 本批文件 2 · 第 2 行'))
+  await shot('profile-history')
+  await row.getByText('定位记忆').click()
+  await visible(q('.bond').getByText('已定位到导入记忆'))
+  await mem('周末学陶艺').getByTitle('编辑记忆').click()
+  await q('.bond-editor textarea').fill('周六练习拉坯')
+  await click('保存记忆')
+  await visible(mem('周六练习拉坯'))
+  await click('返回原列表')
+  await start()
+  await click('导入记录 · 1')
+  await click('撤销这批')
+  assert.deepEqual(await panel().locator('.note-removals li').allTextContents(), [
+    '我喜欢青梅',
+    '清晨看日出',
+  ])
+  await shot('profile-undo')
+  await click('确认撤销 2 条')
+  await visible(panel().getByText(/已撤销 2 条/))
+  await click('完成')
+  await restart()
+  const left = (await snapshot()).memories
+  assert.equal(left.length, 1)
+  assert.equal(left[0].id, saved[1].id)
+  assert.equal(left[0].text, '周六练习拉坯')
+  assert.deepEqual(left[0].importBatch.position, saved[1].importBatch.position)
+  assert.ok(left[0].importBatch.changed && !left[0].enabled)
+  await close()
+  await q('.person').nth(1).click()
+  await visible(q('.who').getByText('澄海'))
+  assert.deepEqual((await snapshot()).memories, [])
+  assert.deepEqual(errors, [])
+  await app.close()
+  app = undefined
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir)
+  console.log('通过 · 混合批次重启后定位修改，撤销只移除两条未改记录，保留改稿和原位置，角色隔离')
+}
+
 async function verifyFeedbackNotes() {
   const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
   const segment = () => visible(panel().locator('[aria-label="分段预览"][aria-busy="false"]'))
@@ -2882,6 +3011,7 @@ async function verifyRuleSections(otherMemories) {
 }
 
 try {
+  await verifyProfileSummary()
   await verifyFeedbackNotes()
   await verifyFilteredConflicts()
   await verifySourceCorrection()

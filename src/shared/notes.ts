@@ -187,9 +187,23 @@ function ruleHeading(title: string) {
   )
 }
 
+// Recognize the version and a structural heading together. Neither a file
+// name nor a mention of "General Tips" in a normal diary is a format marker.
+const profileTitle = /^user (?:profile|preferences)$/i
+const directoryTitle = /^(?:general tips|(?:(?:recent|older) )?memory topics)$/i
+
+function summaryVersionLine(lines: string[], start: number) {
+  while (start < lines.length && !lines[start].trim()) start++
+  if (!/^ {0,3}v1[ \t]*$/i.test(lines[start] ?? '')) return -1
+  let next = start + 1
+  while (next < lines.length && !lines[next].trim()) next++
+  const heading = sectionHeading(lines[next] ?? '', lines[next + 1], true)
+  return heading && (profileTitle.test(heading.name) || directoryTitle.test(heading.name)) ? start : -1
+}
+
 // A line of dashes can also separate two facts. Only treat a known section
 // name or date as a Setext heading, even while inside a rule section.
-function sectionHeading(raw: string, next = '') {
+function sectionHeading(raw: string, next = '', versioned = false) {
   const atx = raw.match(/^ {0,3}(#{1,6})(?:[ \t]+|$)/)
   if (!atx && (!/^ {0,3}(?:=+|-+)[ \t]*$/.test(next) || !/^ {0,3}\S/.test(raw))) return
   const title = atx ? raw.slice(atx[0].length) : raw.trim()
@@ -198,7 +212,7 @@ function sectionHeading(raw: string, next = '') {
   const taskGroup = /^task group(?:\s*[:：]|$)/i.test(name)
   const rollouts = /^rollout_summary_files$/i.test(name)
   const session = /^session(?:\s*[:：]|$)/i.test(name)
-  const summary = /^conversation summary$/i.test(name)
+  const summary = /^conversation summary$/i.test(name) || (versioned && directoryTitle.test(name))
   if (
     !atx &&
     !rule &&
@@ -206,6 +220,7 @@ function sectionHeading(raw: string, next = '') {
     !rollouts &&
     !session &&
     !summary &&
+    !(versioned && profileTitle.test(name)) &&
     !/^(?:\d{4}-\d\d-\d\d|索引|目录|(?:用户|个人|长期|工作)?偏好|喜好|兴趣爱好|(?:生活|日常|个人)记录|用户事实|日记|笔记|记忆)$/.test(
       name,
     ) &&
@@ -214,6 +229,7 @@ function sectionHeading(raw: string, next = '') {
     return
   const level = atx ? atx[1].length : next.trimStart()[0] === '=' ? 1 : 2
   return {
+    name,
     level,
     rule,
     taskGroup,
@@ -286,6 +302,11 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
       }
       start = end + 1
     }
+    const version = summaryVersionLine(lines, start)
+    if (version >= 0) {
+      skipped++
+      start = version + 1
+    }
     // Level zero is the file fallback. Only dated ancestors need a stack entry.
     const dates = [{ level: 0, day: fileDay }]
     const first = notes.length
@@ -311,7 +332,7 @@ export function parseNotes(source: NoteSource, files: { name: string; body: stri
       }
       // Close the previous section even when the new heading has no valid date.
       // A trailing HTML comment must not hide a heading or supply its date.
-      const heading = !comment && sectionHeading(raw, lines[index + 1])
+      const heading = !comment && sectionHeading(raw, lines[index + 1], version >= 0)
       if (heading) {
         application = undefined
         const { level, rule, day, underlined } = heading

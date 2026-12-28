@@ -235,29 +235,82 @@ await offlineWindow('dial', async (ctx) => {
 
   await page.keyboard.press('Escape')
   await picker().waitFor({ state: 'hidden' })
-  const ask = async (question) => {
-    await page.getByTitle('关闭面板', { exact: true }).click()
+  // Keep both replies open until the picker is ready. Only synthesize these
+  // requests in memory. offlineWindow still rejects all other network access.
+  const questions = ['帮我排查这一段代码的边界问题', '我想再看看这个程序的错误，请说明完整的排查步骤']
+  const prefix = '先确认'
+  const suffix = '空数组和末尾元素的下标。'
+  const baseUrl = 'http://127.0.0.1:0/v1'
+  await ctx.app.evaluate(
+    (_, { baseUrl, questions, prefix }) => {
+      const blocked = globalThis.fetch
+      const wire = (globalThis.dialStream = { count: 0 })
+      const packet = (content) =>
+        Buffer.from('data: ' + JSON.stringify({ choices: [{ delta: { content } }] }) + '\n\n')
+      globalThis.fetch = async (url, init) => {
+        if (
+          url !== baseUrl + '/chat/completions' ||
+          init?.method !== 'POST' ||
+          wire.count >= questions.length
+        )
+          return blocked(url, init)
+        const { messages, stream, model } = JSON.parse(init.body)
+        if (!stream || model !== 'dial-test' || messages.at(-1).content !== questions[wire.count])
+          return blocked(url, init)
+        wire.count++
+        wire.signal = init.signal
+        const body = new ReadableStream({
+          start(controller) {
+            controller.enqueue(packet(prefix))
+            wire.finish = (text) => {
+              controller.enqueue(packet(text))
+              controller.enqueue(Buffer.from('data: [DONE]\n\n'))
+              controller.close()
+            }
+            init.signal.addEventListener('abort', () => controller.error(init.signal.reason), {
+              once: true,
+            })
+          },
+        })
+        return new Response(body, { headers: { 'Content-Type': 'text/event-stream' } })
+      }
+    },
+    { baseUrl, questions, prefix },
+  )
+  await run({ op: 'saveService', form: { name: '拨盘测试', model: 'dial-test', baseUrl } })
+  await page.reload()
+  await visible(q('.model').getByText('dial-test', { exact: true }))
+  const ask = async (index) => {
+    const question = questions[index]
     await draft().fill(question)
     await page.getByTitle('发送', { exact: true }).click()
-    await visible(q('article.theirs[data-status=stream]'))
+    if (index === 0) await click('带入上下文发送')
+    await visible(q('article.theirs[data-status=stream]').filter({ hasText: prefix }))
     await device()
     await open(7)
     await selected(question)
     assert.ok(await picker().getByRole('button', { name: '回到原文' }).isDisabled())
   }
-  await ask('帮我排查这一段代码的边界问题')
+  await ask(0)
+  await ctx.app.evaluate((_, text) => globalThis.dialStream.finish(text), suffix)
   await visible(q('article.theirs[data-status=done]'))
-  const fresh = (await read()).lines.at(-1).content.slice(0, 16)
+  const fresh = (await read()).lines.at(-1).content
+  assert.equal(fresh, prefix + suffix)
   assert.ok(fresh.length > 2)
+  await visible(picker().locator('.dial-detail').filter({ hasText: fresh }))
+  assert.ok(await picker().getByRole('button', { name: '回到原文' }).isEnabled())
   await search().fill(fresh)
   await selected('帮我排查')
   await visible(picker().locator('.dial-detail').filter({ hasText: fresh }))
   await search().press('Escape')
   await picker().waitFor({ state: 'hidden' })
-  await ask('我想再看看这个程序的错误，请说明完整的排查步骤')
+  await page.getByTitle('关闭面板', { exact: true }).click()
+  await ask(1)
   await picker().getByRole('button', { name: '停止生成' }).click()
   await visible(q('article.theirs[data-status=stopped]'))
   await visible(picker())
   assert.equal((await read()).lines.length, 4)
+  assert.equal(await ctx.app.evaluate(() => globalThis.dialStream.count), 2)
+  assert.ok(await ctx.app.evaluate(() => globalThis.dialStream.signal.aborted))
   console.log('通过 · 生成时禁止切换，完成后清单自动刷新可检索回答，使用弹窗内停止按钮可中止回复')
 })
