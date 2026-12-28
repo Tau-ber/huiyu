@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { ArrowCounterClockwise, Files } from '@phosphor-icons/react'
 import {
@@ -208,13 +208,20 @@ function NoteDialog({ close, onLocate, resume, included }: ImportProps) {
   const [data, preview] = useState<Selection>()
   const selection = useNoteChoice()
   const choose = selection[1]
+  // The working preview owns its edits until the replacement has parsed successfully.
+  const [replacement, setReplacement] = useState<{ source: NoteSource; problem: string }>()
+  const [revision, setRevision] = useState(0)
+  const picking = replacement?.source ?? source
   const [problem, warn] = useState('')
+  const error = replacement ? replacement.problem : problem
   const [message, report] = useState('')
   const [busy, work] = useState(false)
   const [undo, ask] = useState('')
   const [partial, pickBatch] = useState('')
   const [expanded, expand] = useState('')
-  const [history, showHistory] = useState(!!resume)
+  // A read-only visit from the chooser keeps the preview mounted. A write
+  // always enters normal history so continuing will run fresh conflict checks.
+  const [history, showHistory] = useState<boolean | 'peek'>(!!resume)
   const [lookup, setLookup] = useState(!!resume?.search)
   const lock = useRef(false)
   const batches = useMemo(() => {
@@ -250,12 +257,29 @@ function NoteDialog({ close, onLocate, resume, included }: ImportProps) {
     report('')
     ask('')
   }
-  function reset() {
+  function reset(next?: Selection) {
     clearFeedback()
-    preview(undefined)
+    preview(next)
     setAppendSource(undefined)
     choose({ picked: new Set(), notice: '' })
   }
+  function replace() {
+    setReplacement({ source, problem: '' })
+  }
+  function cancelReplacement() {
+    setReplacement(undefined)
+    requestAnimationFrame(() => document.getElementById(history ? 'note-other' : 'note-replace')?.focus())
+  }
+  useEffect(() => {
+    const input = file.current!
+    // A native picker cancellation belongs to the file input, not the enclosing dialog.
+    function cancel(event: Event) {
+      event.stopPropagation()
+      if (replacement && !busy) cancelReplacement()
+    }
+    input.addEventListener('cancel', cancel)
+    return () => input.removeEventListener('cancel', cancel)
+  }, [replacement, busy])
   function append(checking: boolean) {
     if (data?.count === maxNoteFiles) return <small className="note-append">已选满 {maxNoteFiles} 份</small>
     return (
@@ -284,13 +308,22 @@ function NoteDialog({ close, onLocate, resume, included }: ImportProps) {
     )
   }
   async function load(files: File[], origin: NoteSource) {
-    if (!files.length || busy) return
-    warn('')
+    if (busy) return
+    if (!files.length) {
+      if (replacement) cancelReplacement()
+      return
+    }
+    const previous = replacement ? undefined : data
+    const setLoadProblem = (message: string) => {
+      if (replacement) setReplacement({ source: origin, problem: message })
+      else warn(message)
+    }
+    setLoadProblem('')
     work(true)
     try {
-      const offset = data?.count ?? 0
+      const offset = previous?.count ?? 0
       const count = offset + files.length
-      const bytes = files.reduce((total, f) => total + f.size, data?.bytes ?? 0)
+      const bytes = files.reduce((total, f) => total + f.size, previous?.bytes ?? 0)
       if (count > maxNoteFiles || bytes > maxNoteBytes) throw Error('一次最多 20 份笔记，合计 512 KB。')
       const invalid = files.findIndex((f) => !acceptsNote(origin, f.name))
       if (invalid >= 0) {
@@ -300,7 +333,7 @@ function NoteDialog({ close, onLocate, resume, included }: ImportProps) {
             : `${origin} 请选择可读笔记，避开规则文件和会话日志。`
         throw new NoteFileError(
           invalid,
-          hint + (data ? '请核对追加来源和文件名。' : '请核对来源和文件名。'),
+          hint + (previous ? '请核对追加来源和文件名。' : '请核对来源和文件名。'),
         )
       }
       const input = []
@@ -320,6 +353,15 @@ function NoteDialog({ close, onLocate, resume, included }: ImportProps) {
       if (!parsed.notes.length && parsed.ruleLines)
         throw Error(`所选文件已排除规则章节中的 ${parsed.ruleLines} 行，没有可预览的正文。`)
       if (!parsed.notes.length) throw Error('没有可预览的正文。请直接选择主题笔记，链接不会自动打开。')
+      if (replacement) {
+        reset({ ...parsed, count, bytes })
+        change(origin)
+        setReplacement(undefined)
+        setRevision((n) => n + 1)
+        showHistory(false)
+        requestAnimationFrame(() => document.getElementById('note-origins')?.focus())
+        return
+      }
       const notes = [
         ...(data?.notes ?? []),
         ...parsed.notes.map((row) => ({ ...row, fileIndex: row.fileIndex + offset })),
@@ -344,18 +386,19 @@ function NoteDialog({ close, onLocate, resume, included }: ImportProps) {
         feedbackFiles: (data?.feedbackFiles ?? 0) + parsed.feedbackFiles,
       })
     } catch (e) {
+      if (replacement) requestAnimationFrame(() => document.getElementById('note-select')?.focus())
       if (e instanceof NoteFileError) {
         const which = files.length > 1 ? `本次第 ${e.fileIndex + 1} 份 · ` : ''
-        const retry = data
+        const retry = previous
           ? '原预览已保留，请重选本次文件。'
           : files.length > 1
             ? '本次所选文件均未加入。'
             : ''
-        warn(which + e.message + retry)
-      } else warn(e instanceof Error ? e.message : '读取失败，请重试。')
+        setLoadProblem(which + e.message + retry)
+      } else setLoadProblem(e instanceof Error ? e.message : '读取失败，请重试。')
     } finally {
       work(false)
-      if (data)
+      if (previous)
         requestAnimationFrame(() => (picker.current ?? document.getElementById('note-origins'))?.focus())
     }
   }
@@ -398,6 +441,20 @@ function NoteDialog({ close, onLocate, resume, included }: ImportProps) {
       work(false)
     }
   }
+  function previewProps(current: Selection) {
+    return {
+      data: current,
+      update: (notes: Selection['notes']) => preview({ ...current, notes }),
+      selection,
+      append,
+      source,
+      person,
+      busy,
+      warn,
+      reset: replace,
+      submit,
+    }
+  }
   const actions = {
     disabled: busy || !!undo || !!data,
     close,
@@ -409,7 +466,8 @@ function NoteDialog({ close, onLocate, resume, included }: ImportProps) {
       title="导入记忆笔记"
       close={() => {
         if (busy) return
-        if (partial) clearFeedback()
+        if (replacement) cancelReplacement()
+        else if (partial) clearFeedback()
         else if (lookup) setLookup(false)
         else close()
       }}
@@ -425,14 +483,14 @@ function NoteDialog({ close, onLocate, resume, included }: ImportProps) {
         onChange={(e) => {
           const files = Array.from(e.target.files ?? [])
           e.target.value = ''
-          void load(files, incoming)
+          void load(files, replacement?.source ?? incoming)
         }}
       />
       <div className="row spread note-role">
         <strong className="clip grow" title={role.name}>
           当前角色 · {role.name}
         </strong>
-        {!history && data && (data.ruleLines > 0 || data.feedbackFiles > 0) && (
+        {!replacement && !history && data && (data.ruleLines > 0 || data.feedbackFiles > 0) && (
           <small className="note-rules" role="status">
             {[
               data.feedbackFiles && `已跳过 ${data.feedbackFiles} 份反馈笔记`,
@@ -442,32 +500,38 @@ function NoteDialog({ close, onLocate, resume, included }: ImportProps) {
               .join(' · ')}
           </small>
         )}
-        {history && !partial && batches.length > 0 && (
+        {!replacement && history && !partial && batches.length > 0 && (
           <button disabled={busy || !!undo} onClick={() => setLookup(!lookup)}>
             {lookup ? '返回批次' : '跨批查找'}
           </button>
         )}
-        {!partial && !lookup && (!data || history) && (
+        {!partial && !lookup && (!data || history || replacement) && (
           <button
-            disabled={busy}
+            id={history && data && !replacement ? 'note-other' : undefined}
+            disabled={busy || !!undo}
             onClick={() => {
-              reset()
-              showHistory(!history)
+              if (replacement) {
+                setReplacement(undefined)
+                if (!history) showHistory('peek')
+              } else if (history && data) replace()
+              else {
+                reset()
+                showHistory(!history)
+              }
             }}
           >
-            {history ? (data ? '另选文件' : '继续导入') : '导入记录'}
-            {!history && ' · ' + batches.length}
+            {history && !replacement ? (data ? '另选文件' : '继续导入') : '导入记录 · ' + batches.length}
           </button>
         )}
       </div>
-      {message && (
+      {!replacement && message && (
         <div className="note-success" role="status">
           {message}
         </div>
       )}
-      {problem && (
+      {error && (
         <div role="alert" className="error">
-          {problem}
+          {error}
         </div>
       )}
       {partial ? (
@@ -477,7 +541,7 @@ function NoteDialog({ close, onLocate, resume, included }: ImportProps) {
           {guard}
           <OriginSearch initial={resume?.search} current={resume?.id} preview={included} {...actions} />
         </div>
-      ) : history ? (
+      ) : history && !replacement ? (
         <div className="note-scroll">
           <small>
             撤销只移除本批未改动的条目。编辑、置顶或切换启用状态后会保留。记录仅在这台设备上可用。
@@ -559,44 +623,30 @@ function NoteDialog({ close, onLocate, resume, included }: ImportProps) {
             </div>
           ))}
         </div>
-      ) : data && data.notes.length > maxNotes ? (
-        <NoteSegments
-          count={data.count}
-          update={(notes) => preview({ ...data, notes })}
-          selection={selection}
-          append={append}
-          data={data}
-          source={source}
-          person={person}
-          busy={busy}
-          warn={warn}
-          reset={reset}
-          submit={submit}
-        />
-      ) : data ? (
-        <NotePreview
-          selection={selection}
-          data={data}
-          update={(notes) => preview({ ...data, notes })}
-          append={append}
-          person={person}
-          source={source}
-          busy={busy}
-          warn={warn}
-          reset={reset}
-          submit={submit}
-        />
-      ) : (
+      ) : null}
+      {history !== true && data && (
+        <div key={revision} className="note-work" hidden={!!replacement || !!history}>
+          {data.notes.length > maxNotes ? (
+            <NoteSegments count={data.count} {...previewProps(data)} />
+          ) : (
+            <NotePreview {...previewProps(data)} />
+          )}
+        </div>
+      )}
+      {((!history && !data) || replacement) && (
         <>
           <div className="note-sources" role="group" aria-label="笔记来源">
             {sources.map((name) => (
               <button
                 key={name}
-                aria-pressed={source === name}
+                aria-pressed={picking === name}
                 disabled={busy}
                 onClick={() => {
-                  reset()
-                  change(name)
+                  if (replacement) setReplacement({ source: name, problem: '' })
+                  else {
+                    reset()
+                    change(name)
+                  }
                 }}
               >
                 {name}
@@ -605,37 +655,66 @@ function NoteDialog({ close, onLocate, resume, included }: ImportProps) {
           </div>
           <div className="note-picker">
             <Files size={32} />
-            <p>{examples[source]}</p>
-            <button className="primary" disabled={busy} onClick={() => file.current?.click()}>
+            <p>{examples[picking]}</p>
+            <button
+              className="primary"
+              id="note-select"
+              autoFocus={!!replacement}
+              disabled={busy}
+              onClick={() => file.current?.click()}
+            >
               {busy ? '读取中…' : '选择本地文件'}
             </button>
             <small>UTF-8 · 最多 20 份，合计 512 KB · 每批最多导入 120 条</small>
           </div>
-          <small>
-            每行正文一条，合计超过 120
-            条可分段挑选。仅在本机预览，可按文件指定来源。确认后本机保留文件序号和原行号，不保存文件名或路径。请移除敏感信息，导入后需手动启用才会用于对话。要更换角色，请先关闭窗口，在左侧选择角色。
-          </small>
+          {replacement && data ? (
+            <small className="note-replace-hint" role="status">
+              原预览还有 {data.notes.length} 条待核对。成功读入新笔记后才会替换原预览。已确认的记忆不变。
+            </small>
+          ) : (
+            <small>
+              每行正文一条，合计超过 120
+              条可分段挑选。仅在本机预览，可按文件指定来源。确认后本机保留文件序号和原行号，不保存文件名或路径。请移除敏感信息，导入后需手动启用才会用于对话。要更换角色，请先关闭窗口，在左侧选择角色。
+            </small>
+          )}
         </>
       )}
-      {!partial && (!data || history) && (
+      {replacement ? (
         <div className="row end">
-          {history && data && <small className="grow">关闭或另选文件会清空未保存的内容。</small>}
-          <button className="outline" disabled={busy} onClick={close}>
-            {history ? '完成' : '取消'}
+          <button
+            className="danger note-discard"
+            disabled={busy}
+            onClick={close}
+            title="放弃本次未确认的笔记并关闭"
+          >
+            取消导入
           </button>
-          {history && data && (
-            <button
-              className="primary"
-              disabled={busy || !!undo}
-              onClick={() => {
-                clearFeedback()
-                showHistory(false)
-              }}
-            >
-              继续核对 {data.notes.length} 条
-            </button>
-          )}
+          <button className="outline" disabled={busy} onClick={cancelReplacement}>
+            取消更换
+          </button>
         </div>
+      ) : (
+        !partial &&
+        (!data || history) && (
+          <div className="row end">
+            {history && data && <small className="grow">点「完成」会放弃未确认的内容。</small>}
+            <button className="outline" disabled={busy} onClick={close}>
+              {history ? '完成' : '取消'}
+            </button>
+            {history && data && (
+              <button
+                className="primary"
+                disabled={busy || !!undo}
+                onClick={() => {
+                  clearFeedback()
+                  showHistory(false)
+                }}
+              >
+                继续核对 {data.notes.length} 条
+              </button>
+            )}
+          </div>
+        )
       )}
     </Modal>
   )

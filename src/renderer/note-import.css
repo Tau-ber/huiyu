@@ -1,6 +1,21 @@
 .note-tools > button {
   flex: 1;
 }
+.note-work:not([hidden]) {
+  display: contents;
+}
+.note-work > * {
+  flex: none;
+}
+.note-replace-hint {
+  color: var(--green);
+  background: var(--mist);
+  border-radius: 10px;
+  padding: 8px 12px;
+}
+.note-discard {
+  margin-right: auto;
+}
 dialog[aria-label='导入记忆笔记'] {
   width: min(92vw, 630px);
   max-height: 92vh;

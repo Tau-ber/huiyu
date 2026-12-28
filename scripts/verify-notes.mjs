@@ -82,6 +82,83 @@ const accept = async (n) => {
   )
 }
 
+async function verifyReplacement() {
+  await launch()
+  await open()
+  await start()
+  const ready = () => visible(panel().locator('[aria-label="笔记预览"][aria-busy="false"]'))
+  const origin = panel().getByLabel('追加来源')
+  const first = panel().getByLabel('第 1 条内容', { exact: true })
+  const file = (text) => ['MEMORY.md', text]
+  await upload(file('写生\n我喜欢石榴\n我讨厌石榴'))
+  await ready()
+  await first.fill('湖边写生')
+  await ready()
+  await click('文件来源')
+  await panel().getByLabel('文件 1 的来源').selectOption('Claude Code')
+  await click('返回预览')
+  await ready()
+  await choose(1).check()
+  await choose(2).check()
+  await origin.selectOption('OpenClaw')
+  const restored = async () => {
+    await ready()
+    assert.equal(await first.inputValue(), '湖边写生')
+    assert.equal(await origin.inputValue(), 'OpenClaw')
+    assert.match(await panel().locator('#note-meta-0').innerText(), /Claude Code/)
+    assert.ok((await choose(1).isChecked()) && (await choose(2).isChecked()))
+    assert.ok(await named('确认导入 2 条').isEnabled())
+    assert.equal((await snapshot()).memories.length, 0)
+  }
+  await click('重新选择')
+  await click('Claude Code')
+  await upload(file('替换样本'), file('---\ntype: rule\n---\n跳过'))
+  await visible(panel().getByRole('alert').filter({ hasText: '本次第 2 份' }))
+  await shot('replace-failed', 720, 550)
+  await click('取消更换')
+  await restored()
+  await click('重新选择')
+  await panel().locator('input[type=file]').dispatchEvent('cancel')
+  await restored()
+  await click('重新选择')
+  await click('导入记录 · 0')
+  await click('继续核对 3 条')
+  await restored()
+  await click('重新选择')
+  await click('OpenClaw')
+  await upload(file('新笔记\n另一条'), ...Array(19).fill(file('[目录](note.md)')))
+  await visible(panel().getByText(/已选满 20 份/))
+  await ready()
+  assert.equal(await first.inputValue(), '新笔记')
+  assert.ok(await named('确认导入 0 条').isDisabled())
+  await choose(1).check()
+  await accept(1)
+  await click('另选文件')
+  await upload(file(Buffer.from([0xff])))
+  await visible(panel().getByRole('alert').filter({ hasText: 'UTF-8' }))
+  await page.keyboard.press('Escape')
+  await click('继续核对 1 条')
+  await ready()
+  assert.equal(await first.inputValue(), '另一条')
+  await click('重新选择')
+  await click('取消导入')
+  await panel().waitFor({ state: 'hidden' })
+  await app.close()
+  await launch()
+  const saved = (await snapshot()).memories
+  assert.deepEqual(
+    saved.map((m) => [m.text, m.origin, m.enabled]),
+    [['新笔记', 'OpenClaw', false]],
+  )
+  assert.deepEqual(saved[0].importBatch.position, { fileNumber: 1, line: 1 })
+  assert.deepEqual(errors, [])
+  await app.close()
+  app = undefined
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir)
+  console.log('通过 · 取消更换和查看记录后恢复改稿、来源和冲突勾选，整批替换重计额度，退出只留确认项')
+}
+
 async function verifyTurnOrigins() {
   await launch()
   await open()
@@ -2646,6 +2723,11 @@ async function verifySegments() {
       assert.ok(await choose(121).isDisabled())
       assert.ok(await choose(121).evaluate((el) => el.closest('.note-row') === document.activeElement))
       await click('重新选择')
+      await page.keyboard.press('Escape')
+      await ready()
+      assert.ok(await choose(121).isDisabled())
+      await page.waitForFunction(() => document.activeElement?.id === 'note-replace')
+      await click('重新选择')
       await panel()
         .getByText(/^导入记录/)
         .click()
@@ -3254,6 +3336,7 @@ async function verifyRuleSections(otherMemories) {
 }
 
 try {
+  await verifyReplacement()
   await verifyTurnOrigins()
   await verifyOriginScopes()
   await verifySelectedUndo()

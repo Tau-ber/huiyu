@@ -430,7 +430,7 @@ export function NoteSegments(props: Props) {
       <small role="status">{notice || '跨段保留勾选。下一步可改写和核对，确认导入前不会保存。'}</small>
       <div className="row end">
         {!comparing && append(!!total && !checks)}
-        <button onClick={reset} disabled={busy}>
+        <button id="note-replace" onClick={reset} disabled={busy}>
           重新选择
         </button>
         <button

@@ -418,7 +418,7 @@ export function NotePreview({
             ) : (
               <>
                 {append(!checks)}
-                <button disabled={busy} onClick={reset}>
+                <button id="note-replace" disabled={busy} onClick={reset}>
                   重新选择
                 </button>
               </>
