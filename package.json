@@ -5,6 +5,7 @@
   "description": "洄语 Huiyu，支持角色记忆、社交收件箱和 SU7 九键旋钮的中文桌面 AI 客户端",
   "repository": "github:Tau-ber/huiyu",
   "private": true,
+  "license": "PolyForm-Noncommercial-1.0.0",
   "type": "module",
   "main": "dist/main.cjs",
   "scripts": {

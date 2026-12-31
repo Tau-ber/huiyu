@@ -54,3 +54,19 @@ export function checkRuntimeNotices(mac: boolean, digest: (relative: string) => 
     assert.equal(digest(path), expected[i], '运行时许可与 Electron 45.7.0 原件不符 ' + path)
   })
 }
+
+// Keep our terms separate from Electron's LICENSE and Chromium's notices.
+export function projectNotices(mac: boolean) {
+  const prefix = mac ? 'Contents/Resources/' : ''
+  return [
+    ['LICENSE', prefix + 'HUIYU-LICENSE.txt'],
+    ['NOTICE.md', prefix + 'HUIYU-NOTICE.md'],
+  ] as const
+}
+
+export function checkProjectNotices(mac: boolean, load: (relative: string) => Buffer) {
+  for (const [source, relative] of projectNotices(mac)) {
+    const expected = readFileSync(join(import.meta.dirname, '..', source))
+    assert(expected.length > 0 && expected.equals(load(relative)), '洄语许可文件不一致 ' + relative)
+  }
+}

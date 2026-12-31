@@ -1,6 +1,12 @@
 import { archiveName, productFor } from './artifacts.ts'
 import { bundleId } from '../src/shared/brand.ts'
-import { checkRuntimeNotices, frontendNotices, runtimeFiles } from './notices.ts'
+import {
+  checkProjectNotices,
+  checkRuntimeNotices,
+  frontendNotices,
+  projectNotices,
+  runtimeFiles,
+} from './notices.ts'
 import { packager } from '@electron/packager'
 import { execFileSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
@@ -58,6 +64,9 @@ async function build(dir, platform, arch) {
     for (const file of runtimeFiles)
       await copyFile(join(folder, file), join(app, 'Contents', 'Resources', file))
   }
+  for (const [source, relative] of projectNotices(mac))
+    await copyFile(join(root, source), join(app, relative))
+  checkProjectNotices(mac, (relative) => readFileSync(join(app, relative)))
   checkRuntimeNotices(mac, (file) =>
     createHash('sha256')
       .update(readFileSync(join(app, file)))

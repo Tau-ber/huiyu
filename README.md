@@ -4,6 +4,10 @@
 
 名字取自鱼的洄游和人与人的对话。项目原名 **SU7 Companion**。没有 SU7 键盘、模型密钥或社交账号，也能用内置的本地模拟体验完整流程。
 
+**下一步想试的是一场朋友局。** 你从电脑发出一次性邀请，朋友用手机浏览器加入。先让两个人互发一句话，再各带一位有明确归属的 AI。伙伴只接触本局允许分享的内容，双方同意后才能留下共同回忆。计划优先尝试点对点直连（P2P）。这些功能仍在规划中，当前 v0.27.0 可以先体验本地聊天和记忆。
+
+[非商业使用与商业许可](#使用与贡献) · [贡献者协议](CLA.md)
+
 ![洄语的聊天窗口与角色列表](docs/screens/home.png)
 
 [快速试用](#快速试用) · [连接模型](docs/MODEL.md) · [QQ、微信与 Telegram](docs/SOCIAL.md) · [SU7 设备](docs/DEVICE.md) · [使用手册](docs/GUIDE.md) · [构建与测试](docs/BUILD.md) · [版本记录](STATUS.md)
@@ -155,3 +159,15 @@ npm run smoke
 界面使用 React、Phosphor Icons 和本地打包的 Markdown 组件。[图标和二维码的来源与许可](docs/THIRD-PARTY.md)随源码提供。当前主线构建生成的 `dist/THIRD_PARTY_NOTICES.md` 随应用一起打包。两端运行时的许可位置见[构建核对](docs/BUILD.md#核对本次构建)。
 
 源码入口包括[主进程](src/main/main.ts)、[桌面界面](src/renderer/main.tsx)、[共享逻辑](src/shared/)、[设备适配](src/device/)和[测试](tests/)。继续开发请看[项目状态](STATUS.md)、[设计与迭代记录](docs/DEVELOPMENT.md)及[验收记录](docs/VALIDATION.md)。
+
+## 使用与贡献
+
+洄语客户端和核心引擎采用**非商业源码许可 + 单独商业许可**。源码可查阅，商业用途受限，不属于 OSI 定义的开源软件。
+
+| 你想做什么 | 适用条件 |
+| --- | --- |
+| 个人学习、实验、修改或分享 | 在 [PolyForm Noncommercial 1.0.0](LICENSE) 允许的目的内使用，分发时随附条款或其网址及所需声明。 |
+| 将代码用于商业产品、设备或服务 | 超出公开许可的用途请先取得独立许可。通过 [GitHub Issues](https://github.com/Tau-ber/huiyu/issues) 联系维护者，只提供可公开的用途与版本摘要。 |
+| 提交改动 | 先看 [CLA 1.0](CLA.md)。你保留著作权，并允许项目方商业使用、修改、分发和再许可你按 CLA 指定并确认的贡献。每位贡献者按提交确认，维护者在合入前核验。 |
+
+[使用范围说明](NOTICE.md)区分项目代码、第三方组件、品牌、角色素材与硬件。计划单独发布允许第三方独立实现的 P2P 协议规范，并为独立插件 SDK 采用 Apache-2.0。现有客户端代码不因此改用 Apache-2.0。
