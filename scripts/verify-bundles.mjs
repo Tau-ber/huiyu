@@ -1,7 +1,7 @@
 // Read-only checks for already built releases. No app launch, extraction to disk or network.
 import { archiveName, productFor } from './artifacts.ts'
 import { bundleId } from '../src/shared/brand.ts'
-import { checkRuntimeNotices, frontendNotices } from './notices.ts'
+import { checkProjectNotices, checkRuntimeNotices, frontendNotices } from './notices.ts'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -213,12 +213,18 @@ async function checkZip(zip, folder, asarEntry, path, mac) {
   const archived = run([windows ? '-xOf' : '-p', zip, asarEntry])
   assert.equal(sha(archived), sha(file(path)), 'ZIP 内的应用与本地发布目录不一致')
   if (!snapshot) {
+    checkProjectNotices(mac, (relative) => file(folder, relative))
+    checkProjectNotices(mac, (relative) => {
+      const entry = posix.basename(unix(folder)) + '/' + relative
+      assert(entries.includes(entry), 'ZIP 缺少洄语许可文件 ' + entry)
+      return run([windows ? '-xOf' : '-p', zip, entry])
+    })
     checkRuntimeNotices(mac, (relative) => {
       const entry = posix.basename(unix(folder)) + '/' + relative
       assert(entries.includes(entry), 'ZIP 缺少运行时许可 ' + entry)
       return sha(run([windows ? '-xOf' : '-p', zip, entry]))
     })
-    console.log('应用归档的前端声明和 ZIP 内两份运行时许可通过')
+    console.log('洄语许可、前端声明及两份运行时许可通过')
   }
   console.log('ZIP 完整性、清单与 SHA-256 通过', name, hex)
 }

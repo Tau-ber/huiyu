@@ -79,6 +79,7 @@ node scripts/verify-bundles.mjs all
 - 比对 ZIP 的文件名及随附 SHA-256，使用 macOS 的 `unzip` 或 Windows 的 `tar.exe` 读取整个归档，核对内部文件清单与应用目录，单独核对 ZIP 内的 `app.asar` 和本地副本。v0.26 起 Mac 包不附构建机的 AppleDouble 属性文件。只在核对 v0.25 及更早的快照时允许这类文件。
 - 在 macOS 用 `codesign` 和 `plutil` 检查 Mac 本地签名、版本与 ICNS 图标。比对 Windows EXE 的文件版本、产品版本和全部尺寸的 ICO 图像。此步骤无需执行 Windows 程序。
 
+- 源码包包含 [LICENSE](../LICENSE)、[NOTICE.md](../NOTICE.md) 与 [CLA.md](../CLA.md)。桌面包在 Mac 的 `Huiyu.app/Contents/Resources/` 或 Windows 的 `Huiyu-win32-x64/` 单独放置 `HUIYU-LICENSE.txt` 和 `HUIYU-NOTICE.md`。打包在签名前复制原文，验包时逐字节比对应用目录、ZIP 和源码。贡献协议仅随源码提供。
 - 当前构建会核对 [Phosphor 和内嵌二维码生成器许可](THIRD-PARTY.md)及 qrcode.react 的声明。打包前端时，构建脚本在 Vite 的声明后补上 Project Nayuki 全文。验包时从 `app.asar` 读取 `dist/THIRD_PARTY_NOTICES.md`，缺署名或正文会报错。
 - 在最终 ZIP 中逐份比对 Electron 的 `LICENSE` 和 `LICENSES.chromium.html`。Mac 位于 `Huiyu.app/Contents/Resources/`，Windows 位于 `Huiyu-win32-x64/`。升级 Electron 时，先核对两端原始下载包，再更新[平台文件摘要](../scripts/notices.ts)。该检查只验证随包文件。分发前仍要另核 FFmpeg 的构建选项、对应源码和动态库替换条件。
 
